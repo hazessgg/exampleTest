@@ -1,10 +1,30 @@
 require('dotenv').config();
-const express = require('express'), mysql = require('mysql2/promise'), multer = require('multer'), bcrypt = require('bcryptjs'),
-  jwt = require('jsonwebtoken'), path = require('path'), ExcelJS = require('exceljs');
+
+const express = require('express');
+const mysql = require('mysql2/promise');
+const multer = require('multer');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const path = require('path');
+const ExcelJS = require('exceljs');
+const serverless = require('serverless-http');
+
 const { extract, parseText } = require('./parser');
 const G = require('./grader');
-const SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
+
+const SECRET = process.env.JWT_SECRET;
+if (!SECRET) throw new Error('Missing JWT_SECRET');
+if (!process.env.DB_HOST || !process.env.DB_USER || !process.env.DB_PASSWORD || !process.env.DB_NAME) {
+  throw new Error('Missing database environment variables: DB_HOST, DB_USER, DB_PASSWORD, DB_NAME');
+}
+
+let db;
+let dbInitPromise;
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 20 * 1024 * 1024 }
+});
 const app = express();
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -24,26 +44,24 @@ const auth = roles => (req, res, next) => {
 const T = auth(['teacher']), S = auth(['student']), ANY = auth();
 
 async function initDb() {
-  const cfg = {
-  host: process.env.DB_HOST,
-  port: Number(process.env.DB_PORT || 3306),
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  database: process.env.DB_NAME || 'defaultdb',
-  charset: 'utf8mb4',
-  waitForConnections: true,
-  connectionLimit: 10,
+  if (db) return db;
+  if (dbInitPromise) return dbInitPromise;
 
-  // Bật kết nối TLS
-  ssl: {
-    rejectUnauthorized: false
-  }
-};
-  const name = process.env.DB_NAME || 'auto_exam';
-  const boot = await mysql.createConnection(cfg);
-  await boot.query(`CREATE DATABASE IF NOT EXISTS \`${name}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
-  await boot.end();
-  db = mysql.createPool({ ...cfg, database: name, charset: 'utf8mb4', connectionLimit: 10 });
+  dbInitPromise = (async () => {
+    const cfg = {
+      host: process.env.DB_HOST,
+      port: Number(process.env.DB_PORT || 3306),
+      user: process.env.DB_USER,
+      password: process.env.DB_PASSWORD,
+      database: process.env.DB_NAME,
+      charset: 'utf8mb4',
+      waitForConnections: true,
+      connectionLimit: 5,
+      queueLimit: 0,
+      ssl: process.env.DB_SSL === 'false' ? undefined : { rejectUnauthorized: false }
+    };
+
+    db = mysql.createPool(cfg);
   const tables = [
     `users(id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(120) NOT NULL, email VARCHAR(190) NOT NULL UNIQUE, pass VARCHAR(100) NOT NULL, role ENUM('teacher','student') NOT NULL)`,
     `classes(id INT AUTO_INCREMENT PRIMARY KEY, teacher_id INT NOT NULL, name VARCHAR(150) NOT NULL, code VARCHAR(12) NOT NULL UNIQUE)`,
@@ -53,7 +71,19 @@ async function initDb() {
     `exam_raw(exam_id INT PRIMARY KEY, raw LONGTEXT)`,
     `attempts(id INT AUTO_INCREMENT PRIMARY KEY, exam_id INT NOT NULL, student_id INT NOT NULL, variant_id INT NOT NULL, started_at DATETIME NOT NULL, submitted_at DATETIME NULL, answers LONGTEXT, detail LONGTEXT, total DECIMAL(5,2) DEFAULT 0, earned DECIMAL(7,2) DEFAULT 0, max_total DECIMAL(7,2) DEFAULT 0, status ENUM('doing','grading','pending','graded') NOT NULL DEFAULT 'doing', UNIQUE(exam_id,student_id))`
   ];
-  for (const t of tables) await db.query('CREATE TABLE IF NOT EXISTS ' + t + ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    for (const t of tables) {
+      await db.query('CREATE TABLE IF NOT EXISTS ' + t + ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    }
+    return db;
+  })();
+
+  try {
+    return await dbInitPromise;
+  } catch (err) {
+    dbInitPromise = null;
+    db = null;
+    throw err;
+  }
 }
 
 /* ---------- Tài khoản ---------- */
@@ -61,7 +91,7 @@ const sign = u => jwt.sign({ id: u.id, role: u.role, name: u.name }, SECRET, { e
 app.post('/api/register', wrap(async (req, res) => {
   const { name, email, password, role, teacherCode } = req.body;
   if (!name || !email || !password || password.length < 6) throw fail(400, 'Nhập đủ họ tên, email, mật khẩu (≥ 6 ký tự)');
-  if (role === 'teacher' && teacherCode !== (process.env.TEACHER_CODE || 'GV2026')) throw fail(403, 'Mã giáo viên không đúng');
+  if (role === 'teacher' && (!process.env.TEACHER_CODE || teacherCode !== process.env.TEACHER_CODE)) throw fail(403, 'Mã giáo viên không đúng');
   if ((await Q('SELECT id FROM users WHERE email=?', [email])).length) throw fail(409, 'Email đã được đăng ký');
   const r = await Q('INSERT INTO users(name,email,pass,role) VALUES(?,?,?,?)', [name.trim(), email.trim().toLowerCase(), await bcrypt.hash(password, 10), role === 'teacher' ? 'teacher' : 'student']);
   const u = { id: r.insertId, name: name.trim(), role: role === 'teacher' ? 'teacher' : 'student' };
@@ -347,4 +377,23 @@ app.get('/api/exams/:id/export', T, wrap(async (req, res) => {
   await wb.xlsx.write(res); res.end();
 }));
 
-initDb().then(() => app.listen(process.env.PORT || 3000, () => console.log('Auto-exam chạy tại http://localhost:' + (process.env.PORT || 3000)))).catch(e => { console.error('Không kết nối được MySQL:', e.message); process.exit(1); });
+// Netlify Functions handler; local development still supports: node server.js
+const serverlessHandler = serverless(app);
+
+module.exports.handler = async (event, context) => {
+  context.callbackWaitsForEmptyEventLoop = false;
+  await initDb();
+  return serverlessHandler(event, context);
+};
+
+if (require.main === module) {
+  initDb()
+    .then(() => {
+      const port = Number(process.env.PORT || 3000);
+      app.listen(port, () => console.log('Auto-exam chạy tại http://localhost:' + port));
+    })
+    .catch(err => {
+      console.error('Không kết nối được MySQL:', err.message);
+      process.exit(1);
+    });
+}
