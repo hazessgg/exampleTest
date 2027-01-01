@@ -133,10 +133,6 @@ export function Loading() {
   );
 }
 
-export function Skeleton({ className = '' }) {
-  return <div className={`animate-pulse rounded-xl bg-slate-200 ${className}`} />;
-}
-
 export function PageSkeleton() {
   return (
     <div className="space-y-5" aria-label="Đang tải">
@@ -145,6 +141,10 @@ export function PageSkeleton() {
       <div className="grid gap-4 md:grid-cols-3">{[1, 2, 3].map(i => <Skeleton key={i} className="h-28" />)}</div>
     </div>
   );
+}
+
+export function Skeleton({ className = '' }) {
+  return <div className={`animate-pulse rounded-xl bg-slate-200 ${className}`} />;
 }
 
 export function ErrorBox({ message, onRetry }) {

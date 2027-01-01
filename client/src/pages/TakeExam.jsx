@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, TYPE_LABEL } from '../api';
 import { Btn, Card, Loading, toast } from '../components/ui';
+import { CheckCircle2, Clock3, Send } from 'lucide-react';
 
 const isDone = (item, a) => (item.type === 'tf' ? Array.isArray(a) && a.some(x => x != null) : a != null && a !== '');
 
@@ -205,12 +206,13 @@ export default function TakeExam() {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
-      <aside className="lg:sticky lg:top-6 lg:self-start">
-        <Card>
+    <div className="nbk-enter grid gap-6 lg:grid-cols-[280px_1fr]">
+      <aside className="lg:sticky lg:top-24 lg:self-start">
+        <Card className="border-0 shadow-elevated">
           <div className="text-xs font-semibold uppercase tracking-wider text-brand-600">Mã đề {d.code}</div>
           <h2 className="mt-1 font-bold text-slate-900">{d.title}</h2>
           <div className={`mt-4 rounded-xl px-4 py-3 text-center font-mono text-3xl font-bold ${left < 300 ? 'bg-rose-50 text-rose-600' : 'bg-brand-50 text-brand-700'}`}>
+            <Clock3 size={22} className="mx-auto mb-1" />
             {mm}:{ss}
           </div>
           <div className="mt-4 grid grid-cols-5 gap-2">
@@ -224,19 +226,19 @@ export default function TakeExam() {
               </button>
             ))}
           </div>
-          <p className="mt-4 text-xs text-slate-500">{saveText}</p>
-          <Btn className="mt-3 w-full" onClick={() => submit(false)}>Nộp bài</Btn>
+          <p className="mt-4 flex items-center gap-2 text-xs text-slate-500"><CheckCircle2 size={14} /> {saveText}</p>
+          <Btn className="mt-3 w-full" onClick={() => submit(false)}><Send size={16} /> Nộp bài</Btn>
         </Card>
       </aside>
 
-      <Card className="p-7">
+      <Card className="p-5 sm:p-7">
         <div className="flex items-center justify-between">
-          <h3 className="font-bold text-slate-900">Câu {cur + 1}/{d.paper.length} · {TYPE_LABEL[item.type]}</h3>
+          <h3 className="font-bold text-navy-800">Câu {cur + 1}/{d.paper.length} · {TYPE_LABEL[item.type]}</h3>
           <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">{item.points} điểm</span>
         </div>
         <div className="qtext my-5 text-[15px] leading-relaxed text-slate-800">{item.text}</div>
         {body}
-        <div className="mt-8 flex justify-between">
+        <div className="mt-8 flex justify-between gap-3">
           <Btn variant="ghost" disabled={cur === 0} onClick={() => setCur(c => c - 1)}>← Câu trước</Btn>
           <Btn variant="ghost" disabled={cur === d.paper.length - 1} onClick={() => setCur(c => c + 1)}>Câu sau →</Btn>
         </div>

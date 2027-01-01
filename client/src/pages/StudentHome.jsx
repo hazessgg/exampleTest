@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api } from '../api';
+import { api, session } from '../api';
+import { ArrowRight, ClipboardCheck, GraduationCap, Library, Users } from 'lucide-react';
 import { Badge, Btn, Card, Empty, ErrorBox, Loading, PageHeader, StatusBadge, action, field, toast, useAsync } from '../components/ui';
 
 export default function StudentHome() {
@@ -13,6 +14,7 @@ export default function StudentHome() {
   if (exams.error) return <ErrorBox message={exams.error} onRetry={exams.reload} />;
 
   const E = exams.data, C = classes.data;
+  const greeting = new Date().getHours() < 12 ? 'Chào buổi sáng' : new Date().getHours() < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
 
   const join = () =>
     action(async () => {
@@ -31,20 +33,25 @@ export default function StudentHome() {
 
   return (
     <div className="space-y-8">
-      <div className="school-hero-photo rounded-2xl p-5 text-white sm:p-7">
-        <p className="text-xs font-bold uppercase tracking-[0.22em] text-blue-200">Trường THPT Nguyễn Bỉnh Khiêm</p>
-        <h1 className="mt-2 text-2xl font-bold sm:text-3xl">Tri thức hôm nay – Kiến tạo tương lai</h1>
-        <p className="mt-2 text-sm text-blue-100">Nhơn Trạch – Đồng Nai · Nền tảng học tập và ôn luyện trực tuyến</p>
+      <div className="school-hero-photo relative overflow-hidden rounded-3xl p-6 text-white shadow-elevated sm:p-8">
+        <div className="relative z-10 max-w-3xl">
+          <p className="text-xs font-bold uppercase tracking-[0.22em] text-gold-500">NBK Learning Portal</p>
+          <h1 className="mt-3 text-3xl font-bold sm:text-4xl">{greeting}, {session.user?.name || 'học sinh'}!</h1>
+          <p className="mt-3 text-sm text-blue-100 sm:text-base">Tri thức hôm nay – Kiến tạo tương lai · Nhơn Trạch – Đồng Nai</p>
+        </div>
+        <div className="absolute -right-20 -top-20 h-72 w-72 rounded-full bg-gold-500/15 blur-3xl" />
       </div>
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
-          ['Lớp học', C.length, '/classes'],
-          ['Bài thi', E.length, '/attempts'],
-          ['Khóa học', '—', '/courses']
-        ].map(([label, value, href]) => (
+          ['Lớp học', C.length, Users, '/classes'],
+          ['Bài thi', E.length, ClipboardCheck, '/attempts'],
+          ['Khóa học', '—', Library, '/courses'],
+          ['Học & ôn tập', '—', GraduationCap, '/learning']
+        ].map(([label, value, Icon, href]) => (
           <Link key={label} to={href} className="nbk-card rounded-2xl p-5">
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">{label}</div>
-            <div className="mt-2 text-3xl font-bold text-navy-800">{value}</div>
+            <div className="flex items-center justify-between"><span className="text-xs font-bold uppercase tracking-wider text-slate-500">{label}</span><span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-50 text-brand-600"><Icon size={18} /></span></div>
+            <div className="mt-3 text-3xl font-bold text-navy-800">{value}</div>
+            <div className="mt-3 flex items-center gap-1 text-sm font-bold text-brand-600">Mở <ArrowRight size={15} /></div>
           </Link>
         ))}
       </div>
