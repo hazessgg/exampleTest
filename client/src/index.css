@@ -6,6 +6,12 @@
 :root { color-scheme: light; }
 body { @apply font-sans antialiased; color: #172b45; background: #f4f7fb; }
 .qtext { white-space: pre-wrap; }
+.dark body { background: #071a33; color: #e2e8f0; }
+.dark .bg-white { background: #102b50 !important; }
+.dark .text-navy-800, .dark .text-slate-900, .dark .text-slate-800 { color: #f8fafc !important; }
+.dark .text-slate-600, .dark .text-slate-500, .dark .text-slate-400 { color: #94a3b8 !important; }
+.dark .border-slate-200, .dark .border-slate-100 { border-color: #294b72 !important; }
+.dark .bg-slate-50, .dark .bg-slate-100 { background: #17365f !important; }
 
 @keyframes nbk-enter {
   from { opacity: 0; transform: translateY(8px); }
@@ -51,7 +57,14 @@ body { @apply font-sans antialiased; color: #172b45; background: #f4f7fb; }
 .school-hero-photo {
   background-image:
     linear-gradient(115deg, rgba(7,26,51,.94) 0%, rgba(7,26,51,.76) 58%, rgba(29,78,216,.42) 100%),
-    url('/assets/branding/school/hero-overlay.jpg');
+    url('/assets/branding/school/truong.jfif');
+  background-size: cover;
+  background-position: center;
+}
+.school-gate-photo {
+  background-image:
+    linear-gradient(115deg, rgba(7,26,51,.84), rgba(25,75,133,.56)),
+    url('/assets/branding/school/doantruong2.jfif');
   background-size: cover;
   background-position: center;
 }

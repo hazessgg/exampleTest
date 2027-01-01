@@ -43,6 +43,9 @@ export default function AuthPage({ onAuth }) {
           <p className="mt-5 max-w-xl text-sm leading-relaxed text-slate-200 sm:text-base">“Tri thức hôm nay – Kiến tạo tương lai”</p>
         </div>
       </section>
+      <div className="pointer-events-none absolute right-6 top-6 hidden h-28 w-28 overflow-hidden rounded-3xl border border-white/20 shadow-elevated lg:block">
+        <img src="/assets/branding/school/doantruong.jfif" alt="Hoạt động đoàn trường" className="h-full w-full object-cover" />
+      </div>
       <div className="-mt-28 grid min-h-[28vh] place-items-start px-4 pb-10 sm:px-8">
         <div className="mx-auto w-full max-w-md">
         <Card className="p-6 sm:p-7">

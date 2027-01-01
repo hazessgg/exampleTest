@@ -74,6 +74,14 @@ export default function ClassesPage() {
         </div>
       </section>
 
+      <section className="school-gate-photo overflow-hidden rounded-3xl p-6 text-white shadow-elevated sm:p-8">
+        <div className="max-w-xl">
+          <div className="text-xs font-bold uppercase tracking-[0.22em] text-gold-500">Đoàn trường Nguyễn Bỉnh Khiêm</div>
+          <h2 className="mt-2 text-2xl font-bold">Kết nối hoạt động đoàn – học sinh – nhà trường</h2>
+          <p className="mt-3 text-sm leading-relaxed text-blue-100">Không gian học tập kết hợp thông tin, hoạt động giáo dục và tinh thần cộng đồng của trường.</p>
+        </div>
+      </section>
+
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
           ['Lớp học của tôi', classes.data.length, Users],

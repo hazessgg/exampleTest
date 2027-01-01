@@ -7,6 +7,7 @@ recent:
   - "Mobile-friendly exam creation UI"
   - "Premium NBK design system with navy, academic gold, Be Vietnam Pro and Lucide"
   - "Rebuilt responsive Layout and Classes page with real API-backed class data"
+  - "Added global search, notification center, dark mode, profile, 404, loading skeletons, attempt history and exam index"
 tasks:
   LEARNING-AI: completed
   COURSE-PROGRESS: completed

@@ -16,6 +16,12 @@ import LearningPage from './pages/LearningPage';
 import CoursesPage from './pages/CoursesPage';
 import TeacherCoursesPage from './pages/TeacherCoursesPage';
 import ManualExamPage from './pages/ManualExamPage';
+import SearchPage from './pages/SearchPage';
+import NotificationPage from './pages/NotificationPage';
+import ProfilePage from './pages/ProfilePage';
+import ExamIndexPage from './pages/ExamIndexPage';
+import AttemptHistoryPage from './pages/AttemptHistoryPage';
+import NotFoundPage from './pages/NotFoundPage';
 
 export default function App() {
   const [user, setUser] = useState(session.user);
@@ -42,6 +48,7 @@ export default function App() {
             <Route path="/classes" element={<ClassesPage />} />
             <Route path="/question-bank" element={<QuestionBankPage />} />
             <Route path="/courses" element={<TeacherCoursesPage />} />
+            <Route path="/exams" element={<ExamIndexPage />} />
             <Route path="/exams/new" element={<ManualExamPage />} />
             <Route path="/exams/:id" element={<ExamEditor />} />
             <Route path="/exams/:id/results" element={<ResultsPage />} />
@@ -54,9 +61,13 @@ export default function App() {
             <Route path="/attempts/:id" element={<AttemptPage />} />
             <Route path="/learning" element={<LearningPage />} />
             <Route path="/courses" element={<CoursesPage />} />
+            <Route path="/attempts" element={<AttemptHistoryPage />} />
           </>
         )}
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="/search" element={<SearchPage />} />
+        <Route path="/notifications" element={<NotificationPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Layout>
   );

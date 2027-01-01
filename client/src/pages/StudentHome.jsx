@@ -31,10 +31,22 @@ export default function StudentHome() {
 
   return (
     <div className="space-y-8">
-      <div className="school-hero rounded-2xl p-5 text-white sm:p-7">
+      <div className="school-hero-photo rounded-2xl p-5 text-white sm:p-7">
         <p className="text-xs font-bold uppercase tracking-[0.22em] text-blue-200">Trường THPT Nguyễn Bỉnh Khiêm</p>
         <h1 className="mt-2 text-2xl font-bold sm:text-3xl">Tri thức hôm nay – Kiến tạo tương lai</h1>
         <p className="mt-2 text-sm text-blue-100">Nhơn Trạch – Đồng Nai · Nền tảng học tập và ôn luyện trực tuyến</p>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        {[
+          ['Lớp học', C.length, '/classes'],
+          ['Bài thi', E.length, '/attempts'],
+          ['Khóa học', '—', '/courses']
+        ].map(([label, value, href]) => (
+          <Link key={label} to={href} className="nbk-card rounded-2xl p-5">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">{label}</div>
+            <div className="mt-2 text-3xl font-bold text-navy-800">{value}</div>
+          </Link>
+        ))}
       </div>
       <PageHeader title="Bài kiểm tra của tôi" subtitle={C.length ? `Bạn đang học ${C.length} lớp` : 'Tham gia lớp để nhận bài kiểm tra.'} />
 
@@ -59,6 +71,20 @@ export default function StudentHome() {
                   </>
                 ) : (
                   <Btn onClick={() => start(e)}>{e.attempt_id ? 'Làm tiếp' : 'Bắt đầu làm bài'}</Btn>
+                )}
+
+                {E.filter(e => e.opens_at && new Date(e.opens_at) > new Date()).length > 0 && (
+                  <Card>
+                    <h2 className="font-bold text-navy-800">Lịch thi sắp tới</h2>
+                    <div className="mt-4 space-y-3">
+                      {E.filter(e => e.opens_at && new Date(e.opens_at) > new Date()).sort((a,b) => new Date(a.opens_at)-new Date(b.opens_at)).map(e => (
+                        <div key={e.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4">
+                          <div><div className="font-semibold text-navy-800">{e.title}</div><div className="text-sm text-slate-500">{new Date(e.opens_at).toLocaleString('vi-VN')} · {e.duration_min} phút</div></div>
+                          <span className="rounded-full bg-brand-50 px-3 py-1 text-xs font-bold text-brand-700">Sắp mở</span>
+                        </div>
+                      ))}
+                    </div>
+                  </Card>
                 )}
               </div>
             </Card>
