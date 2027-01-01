@@ -31,6 +31,11 @@ export default function StudentHome() {
 
   return (
     <div className="space-y-8">
+      <div className="school-hero rounded-2xl p-5 text-white sm:p-7">
+        <p className="text-xs font-bold uppercase tracking-[0.22em] text-blue-200">Trường THPT Nguyễn Bỉnh Khiêm</p>
+        <h1 className="mt-2 text-2xl font-bold sm:text-3xl">Tri thức hôm nay – Kiến tạo tương lai</h1>
+        <p className="mt-2 text-sm text-blue-100">Nhơn Trạch – Đồng Nai · Nền tảng học tập và ôn luyện trực tuyến</p>
+      </div>
       <PageHeader title="Bài kiểm tra của tôi" subtitle={C.length ? `Bạn đang học ${C.length} lớp` : 'Tham gia lớp để nhận bài kiểm tra.'} />
 
       {E.length === 0 ? (

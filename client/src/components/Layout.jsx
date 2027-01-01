@@ -13,9 +13,14 @@ export default function Layout({ user, onLogout, children }) {
   return (
     <div className="min-h-screen">
       <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col bg-slate-950 px-5 py-6 md:flex">
-        <div className="mb-10 px-2">
-          <div className="text-lg font-bold text-white">AI Exam</div>
-          <div className="text-xs text-slate-500">Smart Learning</div>
+        <div className="mb-10 flex items-center gap-3 px-2">
+          <div className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-xl bg-white p-1.5">
+            <img src="/assets/branding/school-logo.png" alt="Khu vực logo chính thức trường" className="h-full w-full object-contain" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-bold leading-tight text-white">THPT Nguyễn Bỉnh Khiêm</div>
+            <div className="mt-1 text-xs text-slate-400">Nhơn Trạch – Đồng Nai</div>
+          </div>
         </div>
         <nav className="flex flex-col gap-1">
           {nav.map(([to, label]) => <NavLink key={to} to={to} end className={linkCls}>{label}</NavLink>)}
@@ -28,7 +33,8 @@ export default function Layout({ user, onLogout, children }) {
       </aside>
 
       <header className="sticky top-0 z-30 flex items-center gap-2 overflow-x-auto bg-slate-950 px-4 py-3 md:hidden">
-        <span className="mr-2 whitespace-nowrap font-bold text-white">AI Exam</span>
+        <img src="/assets/branding/school-logo.png" alt="Logo trường" className="mr-1 h-9 w-9 rounded-lg bg-white object-contain p-1" />
+        <span className="mr-2 max-w-44 truncate whitespace-nowrap text-sm font-bold text-white">THPT Nguyễn Bỉnh Khiêm</span>
         {nav.map(([to, label]) => <NavLink key={to} to={to} end className={linkCls}>{label}</NavLink>)}
         <button onClick={onLogout} className="ml-auto whitespace-nowrap text-xs text-slate-400">Đăng xuất</button>
       </header>
