@@ -35,6 +35,14 @@ export default function TeacherHome() {
     <div className="space-y-8">
       <PageHeader title="Tổng quan" subtitle="Tạo đề, theo dõi bài đang thi và chấm bài ở một nơi." />
 
+      <Card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="font-bold text-slate-900">Tạo đề thi</h2>
+          <p className="mt-1 text-sm text-slate-500">Tự soạn giống tài liệu hoặc tải DOCX/PDF/TXT.</p>
+        </div>
+        <Link to="/exams/new" className="inline-flex justify-center rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">Tự tạo câu hỏi</Link>
+      </Card>
+
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label="Lớp học" value={C.length} />
         <Stat label="Học sinh" value={s.students ?? 0} />

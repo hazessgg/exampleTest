@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { api } from '../api';
-import { Btn, Card, ErrorBox, Loading, PageHeader, action, useAsync } from '../components/ui';
+import { Btn, Card, ErrorBox, Loading, PageHeader, action, toast, useAsync } from '../components/ui';
 
 export default function AdminHome() {
   const overview = useAsync(() => api('/admin/overview'), []);
   const users = useAsync(() => api('/admin/users'), []);
+  const classes = useAsync(() => api('/classes'), []);
   const [savingId, setSavingId] = useState(null);
+  const [seeding, setSeeding] = useState(false);
 
-  if (overview.loading || users.loading) return <Loading />;
+  if (overview.loading || users.loading || classes.loading) return <Loading />;
   if (overview.error) return <ErrorBox message={overview.error} onRetry={overview.reload} />;
   if (users.error) return <ErrorBox message={users.error} onRetry={users.reload} />;
 
@@ -21,10 +23,55 @@ export default function AdminHome() {
       setSavingId(null);
     }
   });
+  const seedClasses = () => action(async () => {
+    setSeeding(true);
+    try {
+      const r = await api('/admin/classes/seed', { method: 'POST' });
+      toast(`Đã tạo ${r.created}/${r.total} lớp hệ thống`);
+      classes.reload();
+    } finally {
+      setSeeding(false);
+    }
+  });
+  const recreateClass = c => action(async () => {
+    const r = await api('/admin/classes/' + c.id + '/recreate', { method: 'POST' });
+    toast(`Đã tạo lại mã lớp ${c.name}: ${r.code}`);
+  });
+  const deleteClass = c => action(async () => {
+    if (!confirm(`Xóa lớp ${c.name}?`)) return;
+    await api('/admin/classes/' + c.id, { method: 'DELETE' });
+    toast(`Đã xóa ${c.name}`);
+    classes.reload();
+  });
 
   return (
     <div className="space-y-6">
       <PageHeader title="Quản trị hệ thống" subtitle="Theo dõi tài khoản và dữ liệu nền tảng." />
+      <Card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="font-bold text-slate-900">Lớp học hệ thống</h2>
+          <p className="mt-1 text-sm text-slate-500">Tạo 10A1–10A15, 11A1–11A15, 12A1–12A15. Chỉ owner được quản lý.</p>
+        </div>
+        <Btn onClick={seedClasses} disabled={seeding}>{seeding ? 'Đang tạo...' : 'Tạo 45 lớp chuẩn'}</Btn>
+      </Card>
+
+      {classes.data?.length > 0 && (
+        <Card>
+          <h2 className="font-bold text-slate-900">Danh sách lớp hệ thống</h2>
+          <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {classes.data.map(c => (
+              <div key={c.id} className="flex items-center gap-2 rounded-xl border border-slate-200 p-3">
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold text-slate-800">{c.name}</div>
+                  <div className="text-xs text-slate-500 font-mono">{c.code}</div>
+                </div>
+                <Btn variant="ghost" className="!px-2 !py-1.5" onClick={() => recreateClass(c)}>Tạo lại</Btn>
+                <Btn variant="danger" className="!px-2 !py-1.5" onClick={() => deleteClass(c)}>Xóa</Btn>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {[

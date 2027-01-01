@@ -40,7 +40,9 @@ const User = mongoose.model('User', new mongoose.Schema({
 const Class = mongoose.model('Class', new mongoose.Schema({
   teacherId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   name: { type: String, required: true },
-  code: { type: String, required: true, unique: true }
+  code: { type: String, required: true, unique: true },
+  systemClass: { type: Boolean, default: false },
+  ownerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }
 }));
 const ClassMember = mongoose.model('ClassMember', new mongoose.Schema({
   classId: { type: mongoose.Schema.Types.ObjectId, ref: 'Class', required: true },
@@ -185,10 +187,14 @@ app.post('/api/login', wrap(async (req, res) => {
 }));
 
 app.get('/api/classes', ANY, wrap(async (req, res) => {
+  if (req.user.role === 'admin') {
+    const rows = await Class.find({ systemClass: true }).sort({ name: 1 });
+    return res.json(rows.map(c => ({ id: c.id, name: c.name, code: c.code, system_class: true, members: 0 })));
+  }
   if (req.user.role === 'teacher') {
     const rows = await Class.find({ teacherId: req.user.id }).sort({ _id: -1 });
     const out = [];
-    for (const c of rows) out.push({ id: c.id, name: c.name, code: c.code, members: await ClassMember.countDocuments({ classId: c.id }) });
+    for (const c of rows) out.push({ id: c.id, name: c.name, code: c.code, system_class: !!c.systemClass, members: await ClassMember.countDocuments({ classId: c.id }) });
     return res.json(out);
   }
   const members = await ClassMember.find({ userId: req.user.id });
@@ -203,6 +209,36 @@ app.post('/api/classes', T, wrap(async (req, res) => {
     catch (e) { if (e.code !== 11000) throw e; }
   }
   throw fail(500, 'Không tạo được mã lớp');
+}));
+app.post('/api/admin/classes/seed', A, wrap(async (req, res) => {
+  const names = [];
+  for (let grade = 10; grade <= 12; grade++) {
+    for (let n = 1; n <= 15; n++) names.push(`${grade}A${n}`);
+  }
+  let created = 0;
+  for (const name of names) {
+    const code = `C${name.replace('A', '')}`;
+    const exists = await Class.exists({ name, systemClass: true });
+    if (exists) continue;
+    await Class.create({ teacherId: req.user.id, ownerId: req.user.id, name, code, systemClass: true });
+    created++;
+  }
+  res.json({ created, total: names.length });
+}));
+app.delete('/api/admin/classes/:id', A, wrap(async (req, res) => {
+  const c = await Class.findOne({ _id: id(req.params.id), systemClass: true, ownerId: req.user.id });
+  if (!c) throw fail(404, 'Chỉ owner mới được xóa lớp hệ thống');
+  await ClassMember.deleteMany({ classId: c.id });
+  await c.deleteOne();
+  res.json({ ok: true });
+}));
+app.post('/api/admin/classes/:id/recreate', A, wrap(async (req, res) => {
+  const c = await Class.findOne({ _id: id(req.params.id), systemClass: true, ownerId: req.user.id });
+  if (!c) throw fail(404, 'Chỉ owner mới được tạo lại lớp hệ thống');
+  await ClassMember.deleteMany({ classId: c.id });
+  c.code = `C${c.name.replace('A', '')}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
+  await c.save();
+  res.json({ id: c.id, code: c.code });
 }));
 app.get('/api/classes/:id/members', T, wrap(async (req, res) => {
   const c = await Class.findOne({ _id: id(req.params.id), teacherId: req.user.id });
@@ -254,6 +290,44 @@ app.post('/api/exams/upload', T, upload.single('file'), wrap(async (req, res) =>
   const e = await Exam.create({ teacherId: req.user.id, classId: id(req.body.class_id), title: req.body.title || req.file.originalname.replace(/\.\w+$/, ''), durationMin: +req.body.duration || 45, bank });
   await ExamRaw.create({ examId: e.id, raw: raw.slice(0, 500000) });
   res.json({ id: e.id, count: bank.length, aiFound: ai?.found || 0 });
+}));
+app.post('/api/exams/manual', T, wrap(async (req, res) => {
+  const bank = Array.isArray(req.body.bank) ? req.body.bank : [];
+  if (!String(req.body.title || '').trim()) throw fail(400, 'Nhập tên đề');
+  if (!bank.length) throw fail(400, 'Thêm ít nhất một câu hỏi');
+  const normalized = bank.map((q, i) => {
+    const type = ['mcq', 'tf', 'short', 'essay'].includes(q.type) ? q.type : 'mcq';
+    const out = { n: i + 1, type, text: String(q.text || '').trim(), points: Math.max(+q.points || 1, 0.05), warn: [] };
+    if (type === 'mcq') {
+      out.options = (q.options || []).slice(0, 4).map(x => String(x || '').trim());
+      out.answer = Number.isInteger(+q.answer) ? +q.answer : null;
+      if (out.options.length !== 4 || out.answer == null) out.warn.push('Câu trắc nghiệm cần đủ 4 đáp án và đáp án đúng');
+    } else if (type === 'tf') {
+      out.statements = (q.statements || []).slice(0, 4).map(x => String(x || '').trim());
+      out.tfAnswers = Array.isArray(q.tfAnswers) ? q.tfAnswers.map(Boolean) : [];
+      if (!out.statements.length || out.tfAnswers.length !== out.statements.length) out.warn.push('Câu đúng/sai cần đáp án cho mọi ý');
+    } else if (type === 'short') {
+      out.answer = String(q.answer || '').trim();
+      if (!out.answer) out.warn.push('Cần đáp án');
+    } else {
+      out.sample = String(q.sample || '').trim();
+      out.rubric = Array.isArray(q.rubric) ? q.rubric : [];
+    }
+    return out;
+  });
+  const e = await Exam.create({
+    teacherId: req.user.id,
+    classId: id(req.body.class_id),
+    title: req.body.title.trim(),
+    durationMin: Math.min(Math.max(+req.body.duration || 45, 1), 300),
+    bank: normalized,
+    opensAt: req.body.opens_at || null,
+    closesAt: req.body.closes_at || null,
+    maxAttempts: Math.min(Math.max(+req.body.max_attempts || 1, 1), 10),
+    monitoringEnabled: !!req.body.monitoring_enabled,
+    maxTabLeaves: Math.min(Math.max(+req.body.max_tab_leaves || 3, 0), 20)
+  });
+  res.status(201).json({ id: e.id, count: normalized.length });
 }));
 app.get('/api/exams/:id', T, wrap(async (req, res) => {
   const e = await ownedExam(req.params.id, req.user);

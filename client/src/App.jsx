@@ -15,6 +15,7 @@ import QuestionBankPage from './pages/QuestionBankPage';
 import LearningPage from './pages/LearningPage';
 import CoursesPage from './pages/CoursesPage';
 import TeacherCoursesPage from './pages/TeacherCoursesPage';
+import ManualExamPage from './pages/ManualExamPage';
 
 export default function App() {
   const [user, setUser] = useState(session.user);
@@ -41,6 +42,7 @@ export default function App() {
             <Route path="/classes" element={<ClassesPage />} />
             <Route path="/question-bank" element={<QuestionBankPage />} />
             <Route path="/courses" element={<TeacherCoursesPage />} />
+            <Route path="/exams/new" element={<ManualExamPage />} />
             <Route path="/exams/:id" element={<ExamEditor />} />
             <Route path="/exams/:id/results" element={<ResultsPage />} />
             <Route path="/attempts/:id" element={<AttemptPage />} />

@@ -39,6 +39,15 @@ export default function ClassesPage() {
     }, 'Đã xoá học sinh khỏi lớp');
   };
 
+  const deleteClass = c => {
+    if (!confirm(`Xoá lớp hệ thống ${c.name}?`)) return;
+    action(async () => {
+      await api('/admin/classes/' + c.id, { method: 'DELETE' });
+      classes.reload();
+      toast('Đã xoá lớp');
+    });
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader title="Lớp học" subtitle="Tạo lớp và gửi mã lớp cho học sinh để họ tự tham gia." />
@@ -68,6 +77,7 @@ export default function ClassesPage() {
               </div>
             </div>
             <Btn variant="ghost" onClick={() => toggle(c)}>{openId === c.id ? 'Ẩn danh sách' : 'Xem học sinh'}</Btn>
+            {c.system_class && <Btn variant="danger" onClick={() => deleteClass(c)}>Xoá lớp hệ thống</Btn>}
           </div>
 
           {openId === c.id && (

@@ -1,5 +1,10 @@
 status: completed
 scope: "MongoDB/Mongoose migration, AI tutoring, course management, lesson progress"
+recent:
+  - "Seed 45 system classes from Admin owner"
+  - "Owner-only system class delete/recreate"
+  - "Manual exam editor with MCQ, true/false, short answer, and essay"
+  - "Mobile-friendly exam creation UI"
 tasks:
   LEARNING-AI: completed
   COURSE-PROGRESS: completed
