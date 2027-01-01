@@ -610,9 +610,50 @@ app.put('/api/admin/users/:id', A, wrap(async (req, res) => {
 if (fs.existsSync(CLIENT_DIST)) app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(CLIENT_DIST, 'index.html')));
 
 if (require.main === module) {
-  mongoose.connect(process.env.MONGODB_URI)
-    .then(() => app.listen(Number(process.env.PORT || 3000), () => console.log('Auto-exam chạy tại :' + (process.env.PORT || 3000))))
-    .catch(err => { console.error('Không kết nối MongoDB:', err.message); process.exit(1); });
+  async function startServer() {
+    try {
+      let uri = String(process.env.MONGODB_URI || '').trim();
+
+      // Loại bỏ dấu ngoặc kép nếu vô tình nhập trong Render
+      uri = uri.replace(/^["']|["']$/g, '');
+
+      if (!uri) {
+        throw new Error('MONGODB_URI đang trống trên Render');
+      }
+
+      if (!uri.startsWith('mongodb://') &&
+          !uri.startsWith('mongodb+srv://')) {
+        throw new Error('MONGODB_URI sai định dạng');
+      }
+
+      const parsed = new URL(uri);
+
+      if (!parsed.hostname) {
+        throw new Error('MongoDB hostname bị thiếu');
+      }
+
+      console.log('MongoDB URI format: valid');
+      console.log('MongoDB host:', parsed.hostname);
+
+      await mongoose.connect(uri, {
+        serverSelectionTimeoutMS: 15000
+      });
+
+      console.log('MongoDB connected successfully');
+
+      const port = Number(process.env.PORT || 3000);
+
+      app.listen(port, () => {
+        console.log(`Auto-exam chạy tại port ${port}`);
+      });
+
+    } catch (err) {
+      console.error('Không kết nối MongoDB:', err.message);
+      process.exit(1);
+    }
+  }
+
+  startServer();
 }
 
 module.exports = app;
