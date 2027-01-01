@@ -44,7 +44,7 @@ export default function Layout({ user, onLogout, children }) {
       <aside className={`fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col bg-navy-800 px-5 py-6 shadow-elevated transition-transform md:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="mb-8 flex items-center gap-3 px-1">
           <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl bg-white p-2">
-            <img src="/assets/branding/school-logo.png" alt="Khu vực logo chính thức trường" className="h-full w-full object-contain" />
+            <img src="/assets/branding/school/doantruong.jfif" alt="Logo/nhận diện đoàn trường" className="h-full w-full object-cover" />
           </div>
           <div className="min-w-0">
             <div className="font-heading text-sm font-bold leading-tight text-white">THPT NGUYỄN BỈNH KHIÊM</div>

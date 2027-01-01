@@ -22,8 +22,7 @@ export default function AuthPage({ onAuth }) {
         <div className="mx-auto flex max-w-6xl items-start justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="school-brand-mark grid h-16 w-16 place-items-center overflow-hidden rounded-2xl p-2">
-              <img src="/assets/branding/school-logo.png" alt="Khu vực logo chính thức Trường THPT Nguyễn Bỉnh Khiêm" className="h-full w-full object-contain" />
-              <span className="sr-only">Chờ file logo chính thức của nhà trường</span>
+              <img src="/assets/branding/school/doantruong.jfif" alt="Nhận diện đoàn trường" className="h-full w-full object-cover" />
             </div>
             <div>
               <div className="text-sm font-bold uppercase tracking-wide sm:text-base">Trường THPT Nguyễn Bỉnh Khiêm</div>
