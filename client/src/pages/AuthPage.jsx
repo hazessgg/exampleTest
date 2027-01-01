@@ -1,10 +1,12 @@
 import { useState } from 'react';
+import { Eye, EyeOff, LockKeyhole, Mail, UserRound } from 'lucide-react';
 import { api, session } from '../api';
 import { Btn, Card, action, field } from '../components/ui';
 
 export default function AuthPage({ onAuth }) {
   const [mode, setMode] = useState('login');
   const [form, setForm] = useState({ name: '', email: '', password: '', role: 'student', teacherCode: '', adminCode: '' });
+  const [showPassword, setShowPassword] = useState(false);
   const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
 
   const submit = () =>
@@ -56,9 +58,18 @@ export default function AuthPage({ onAuth }) {
             ))}
           </div>
           <div className="space-y-3">
-            {mode === 'register' && <input className={field} placeholder="Họ và tên" value={form.name} onChange={set('name')} />}
-            <input className={field} type="email" placeholder="Email" value={form.email} onChange={set('email')} />
-            <input className={field} type="password" placeholder="Mật khẩu (≥ 6 ký tự)" value={form.password} onChange={set('password')} onKeyDown={e => e.key === 'Enter' && submit()} />
+            {mode === 'register' && <label className="relative block"><UserRound size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" /><input className={`${field} pl-11`} placeholder="Họ và tên" value={form.name} onChange={set('name')} /></label>}
+            <label className="relative block">
+              <Mail size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input className={`${field} pl-11`} type="email" placeholder="Email" value={form.email} onChange={set('email')} />
+            </label>
+            <label className="relative block">
+              <LockKeyhole size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input className={`${field} pl-11 pr-11`} type={showPassword ? 'text' : 'password'} placeholder="Mật khẩu (≥ 6 ký tự)" value={form.password} onChange={set('password')} onKeyDown={e => e.key === 'Enter' && submit()} />
+              <button type="button" onClick={() => setShowPassword(v => !v)} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-navy-800" aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}>
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </label>
             {mode === 'register' && (
               <>
                 <select className={field} value={form.role} onChange={set('role')}>

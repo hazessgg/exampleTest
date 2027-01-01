@@ -1,10 +1,45 @@
+@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root { color-scheme: light; }
-body { @apply font-sans antialiased text-slate-800; background: #f8fafc; }
+body { @apply font-sans antialiased; color: #172b45; background: #f4f7fb; }
 .qtext { white-space: pre-wrap; }
+
+@keyframes nbk-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.nbk-enter { animation: nbk-enter .35s ease-out both; }
+.nbk-card {
+  border: 1px solid #e6edf5;
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(16,43,80,.06);
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.nbk-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 36px rgba(16,43,80,.10);
+  border-color: #cadbf0;
+}
+.nbk-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  min-height: 42px;
+  border-radius: .75rem;
+  padding: .625rem 1rem;
+  font-size: .875rem;
+  font-weight: 700;
+  transition: background .18s ease, transform .18s ease, box-shadow .18s ease;
+}
+.nbk-button:active { transform: translateY(1px); }
+.nbk-button-primary { background: #194b85; color: #fff; box-shadow: 0 8px 18px rgba(25,75,133,.22); }
+.nbk-button-primary:hover { background: #102b50; }
+.nbk-button-gold { background: #d6ad58; color: #102b50; }
+.nbk-button-gold:hover { background: #c99c3f; }
 
 .school-hero {
   background:

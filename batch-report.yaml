@@ -5,6 +5,8 @@ recent:
   - "Owner-only system class delete/recreate"
   - "Manual exam editor with MCQ, true/false, short answer, and essay"
   - "Mobile-friendly exam creation UI"
+  - "Premium NBK design system with navy, academic gold, Be Vietnam Pro and Lucide"
+  - "Rebuilt responsive Layout and Classes page with real API-backed class data"
 tasks:
   LEARNING-AI: completed
   COURSE-PROGRESS: completed

@@ -1,47 +1,76 @@
+import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
+import { Bell, BookOpen, ChevronDown, ClipboardCheck, GraduationCap, LayoutDashboard, Library, Menu, Search, Users, X } from 'lucide-react';
 import { Toaster } from './ui';
 
-const TEACHER_NAV = [['/', 'Tổng quan'], ['/classes', 'Lớp học'], ['/courses', 'Khóa học'], ['/question-bank', 'Ngân hàng câu hỏi']];
-const STUDENT_NAV = [['/', 'Bài của tôi'], ['/courses', 'Khóa học'], ['/learning', 'Học & ôn tập']];
-const ADMIN_NAV = [['/', 'Tổng quan'], ['/users', 'Tài khoản']];
+const TEACHER_NAV = [['/', LayoutDashboard, 'Tổng quan'], ['/classes', Users, 'Lớp học'], ['/courses', Library, 'Kho học liệu'], ['/exams', ClipboardCheck, 'Đề thi'], ['/question-bank', BookOpen, 'Ngân hàng câu hỏi']];
+const STUDENT_NAV = [['/', LayoutDashboard, 'Tổng quan'], ['/classes', Users, 'Lớp học của tôi'], ['/courses', Library, 'Kho học liệu'], ['/learning', GraduationCap, 'Học & ôn tập']];
+const ADMIN_NAV = [['/', LayoutDashboard, 'Tổng quan'], ['/users', Users, 'Tài khoản']];
 
 const linkCls = ({ isActive }) =>
-  `rounded-xl px-3 py-2.5 text-sm font-medium transition ${isActive ? 'bg-white/10 text-white' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`;
+  `flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium transition ${isActive ? 'bg-white text-navy-800 shadow-sm' : 'text-slate-300 hover:bg-white/10 hover:text-white'}`;
 
 export default function Layout({ user, onLogout, children }) {
+  const [open, setOpen] = useState(false);
   const nav = user.role === 'admin' ? ADMIN_NAV : user.role === 'teacher' ? TEACHER_NAV : STUDENT_NAV;
+  const currentLabel = nav.find(([to]) => location.pathname === to)?.[2] || 'NBK Learning Portal';
   return (
-    <div className="min-h-screen">
-      <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col bg-slate-950 px-5 py-6 md:flex">
-        <div className="mb-10 flex items-center gap-3 px-2">
-          <div className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-xl bg-white p-1.5">
+    <div className="min-h-screen bg-[#f4f7fb]">
+      {open && <button aria-label="Đóng menu" className="fixed inset-0 z-40 bg-navy-950/55 md:hidden" onClick={() => setOpen(false)} />}
+      <aside className={`fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col bg-navy-800 px-5 py-6 shadow-elevated transition-transform md:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className="mb-8 flex items-center gap-3 px-1">
+          <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl bg-white p-2">
             <img src="/assets/branding/school-logo.png" alt="Khu vực logo chính thức trường" className="h-full w-full object-contain" />
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-bold leading-tight text-white">THPT Nguyễn Bỉnh Khiêm</div>
-            <div className="mt-1 text-xs text-slate-400">Nhơn Trạch – Đồng Nai</div>
+            <div className="font-heading text-sm font-bold leading-tight text-white">THPT NGUYỄN BỈNH KHIÊM</div>
+            <div className="mt-1 text-[11px] uppercase tracking-wider text-blue-200">Nhơn Trạch – Đồng Nai</div>
           </div>
+          <button className="ml-auto text-white md:hidden" onClick={() => setOpen(false)} aria-label="Đóng menu"><X size={20} /></button>
         </div>
-        <nav className="flex flex-col gap-1">
-          {nav.map(([to, label]) => <NavLink key={to} to={to} end className={linkCls}>{label}</NavLink>)}
+        <div className="mb-4 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5">
+          <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-gold-500">NBK Learning Portal</div>
+          <div className="mt-1 text-xs text-slate-300">Tri thức – Bản lĩnh – Tương lai</div>
+        </div>
+        <nav className="flex flex-col gap-1.5">
+          {nav.map(([to, Icon, label]) => <NavLink key={to} to={to} end className={linkCls} onClick={() => setOpen(false)}>{({ isActive }) => <><Icon size={19} className={isActive ? 'text-brand-600' : ''} /><span>{label}</span></>}</NavLink>)}
         </nav>
-        <div className="mt-auto rounded-xl bg-white/5 p-3">
-          <div className="truncate text-sm font-semibold text-white">{user.name}</div>
-          <div className="text-xs text-slate-500">{user.role === 'admin' ? 'Quản trị viên' : user.role === 'teacher' ? 'Giáo viên' : 'Học sinh'}</div>
-          <button onClick={onLogout} className="mt-2 text-xs text-slate-400 hover:text-white">Đăng xuất</button>
+        <div className="mt-auto rounded-2xl border border-white/10 bg-white/5 p-3">
+          <div className="flex items-center gap-3">
+            <div className="grid h-10 w-10 place-items-center rounded-full bg-gold-500 font-bold text-navy-800">{user.name?.charAt(0)?.toUpperCase()}</div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-semibold text-white">{user.name}</div>
+              <div className="text-xs text-slate-400">{user.role === 'admin' ? 'Quản trị viên' : user.role === 'teacher' ? 'Giáo viên' : 'Học sinh'}</div>
+            </div>
+            <ChevronDown size={16} className="text-slate-400" />
+          </div>
+          <button onClick={onLogout} className="mt-3 w-full rounded-xl border border-white/10 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white">Đăng xuất</button>
         </div>
       </aside>
 
-      <header className="sticky top-0 z-30 flex items-center gap-2 overflow-x-auto bg-slate-950 px-4 py-3 md:hidden">
-        <img src="/assets/branding/school-logo.png" alt="Logo trường" className="mr-1 h-9 w-9 rounded-lg bg-white object-contain p-1" />
-        <span className="mr-2 max-w-44 truncate whitespace-nowrap text-sm font-bold text-white">THPT Nguyễn Bỉnh Khiêm</span>
-        {nav.map(([to, label]) => <NavLink key={to} to={to} end className={linkCls}>{label}</NavLink>)}
-        <button onClick={onLogout} className="ml-auto whitespace-nowrap text-xs text-slate-400">Đăng xuất</button>
-      </header>
-
-      <main className="md:pl-64">
-        <div className="mx-auto max-w-6xl px-4 py-8 md:px-8">{children}</div>
-      </main>
+      <div className="md:pl-[280px]">
+        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 px-4 py-3 backdrop-blur md:px-8">
+          <div className="mx-auto flex max-w-[1500px] items-center gap-3">
+            <button className="rounded-xl p-2 text-navy-800 hover:bg-slate-100 md:hidden" onClick={() => setOpen(true)} aria-label="Mở menu"><Menu size={22} /></button>
+            <div className="hidden sm:block">
+              <div className="text-xs font-semibold uppercase tracking-wider text-gold-600">NBK Learning Portal</div>
+              <div className="text-sm font-bold text-navy-800">{currentLabel}</div>
+            </div>
+            <div className="ml-auto hidden max-w-md flex-1 sm:block">
+              <label className="relative block">
+                <Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100" placeholder="Tìm lớp, đề thi, tài liệu..." />
+              </label>
+            </div>
+            <button className="relative rounded-xl border border-slate-200 p-2.5 text-navy-800 hover:bg-slate-50" aria-label="Thông báo"><Bell size={19} /><span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-gold-500" /></button>
+            <div className="flex items-center gap-2">
+              <div className="grid h-9 w-9 place-items-center rounded-full bg-navy-800 text-sm font-bold text-white">{user.name?.charAt(0)?.toUpperCase()}</div>
+              <span className="hidden text-sm font-semibold text-navy-800 lg:block">{user.name}</span>
+            </div>
+          </div>
+        </header>
+        <main className="mx-auto max-w-[1500px] px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+      </div>
       <Toaster />
     </div>
   );
