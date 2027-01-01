@@ -1,11 +1,17 @@
 # Phòng thi trực tuyến (auto-exam) – V1
 
 ## Chạy trên Windows
-1. Cài Node.js 18+ và MySQL 8 (đang chạy).
-2. `copy .env.example .env` rồi sửa DB_PASSWORD, JWT_SECRET, TEACHER_CODE (và AI_KEY nếu có).
-3. `npm install` → `npm start` → mở http://localhost:3000 (database và bảng tự tạo).
-4. Đăng ký giáo viên bằng TEACHER_CODE → tạo lớp → tải đề → soát đề → tạo mã đề → chọn lớp → Công bố.
-5. Học sinh đăng ký, nhập mã lớp, làm bài.
+1. Cài Node.js 18+ và tạo project tại Supabase.
+2. `copy .env.example .env` rồi cấu hình `SUPABASE_DATABASE_URL`, `JWT_SECRET`, `TEACHER_CODE` (và AI_KEY nếu có).
+3. Chạy migration trong `supabase/migrations` bằng Supabase CLI hoặc SQL Editor.
+4. `npm install` → `npm start` → mở http://localhost:3000.
+4. Trên Render, tạo Web Service từ repository, sử dụng `render.yaml` hoặc các thông số:
+   - Build: `npm run build`
+   - Start: `npm start`
+   - Health check: `/api/health`
+   - Environment: `SUPABASE_DATABASE_URL`, `JWT_SECRET`, `TEACHER_CODE`, `ADMIN_CODE`, `AI_KEY`
+5. Đăng ký giáo viên bằng TEACHER_CODE → tạo lớp → tải đề → soát đề → tạo mã đề → chọn lớp → Công bố.
+6. Học sinh đăng ký, nhập mã lớp, làm bài.
 
 ## Định dạng đề (DOCX / PDF có chữ / TXT)
 PHẦN I. Trắc nghiệm / PHẦN II. Đúng sai / PHẦN III. Trả lời ngắn / PHẦN IV. Tự luận

@@ -13,7 +13,7 @@ tests:
 warnings:
   - severity: HIGH
     message: "E2E blocked: TiDB public endpoint rejects this host by firewall."
-  - severity: HIGH
-    message: "Production Netlify deployment blocked: CLI authentication was not completed."
+  - severity: MEDIUM
+    message: "Render deployment requires linking the repository and configuring secret environment variables in the Render Dashboard."
   - severity: NONE
     message: "Production and client dependency audits pass with zero vulnerabilities."

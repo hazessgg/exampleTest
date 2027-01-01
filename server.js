@@ -1,24 +1,20 @@
 require('dotenv').config();
 
 const express = require('express');
-const mysql = require('mysql2/promise');
+const { Pool } = require('pg');
 const multer = require('multer');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const path = require('path');
 const fs = require('fs');
 const ExcelJS = require('exceljs');
-let serverless = null;
-try { serverless = require('serverless-http'); } catch { /* chỉ cần khi deploy Netlify */ }
 
 const { extract, parseText } = require('./parser');
 const G = require('./grader');
 
 const SECRET = process.env.JWT_SECRET;
 if (!SECRET) throw new Error('Missing JWT_SECRET');
-if (!process.env.DB_HOST || !process.env.DB_USER || process.env.DB_PASSWORD === undefined || !process.env.DB_NAME) {
-  throw new Error('Missing database environment variables: DB_HOST, DB_USER, DB_PASSWORD, DB_NAME');
-}
+if (!process.env.SUPABASE_DATABASE_URL) throw new Error('Missing SUPABASE_DATABASE_URL');
 
 let db;
 let dbInitPromise;
@@ -34,7 +30,30 @@ if (fs.existsSync(CLIENT_DIST)) app.use(express.static(CLIENT_DIST));
 app.use(express.static(path.join(__dirname, 'public')));
 
 
-const Q = async (sql, p) => (await db.query(sql, p))[0];
+const Q = async (sql, p = []) => {
+  let text = sql.replace(/`([^`]+)`/g, '"$1"');
+  text = text.replace(/TIMESTAMPDIFF\(SECOND,NOW\(\),DATE_ADD\(([^,]+),INTERVAL ([^)]+) MINUTE\)\)/g,
+    'EXTRACT(EPOCH FROM (($1 + ($2 * INTERVAL \'1 minute\')) - NOW()))');
+  text = text.replace(/INSERT IGNORE INTO/g, 'INSERT INTO');
+  text = text.replace(/ON DUPLICATE KEY UPDATE completed_at=NOW\(\)/g,
+    'ON CONFLICT (student_id,lesson_id) DO UPDATE SET completed_at=NOW()');
+  text = text.replace(/SUM\(([^)]+='[^']+')\)/g, "COUNT(*) FILTER (WHERE $1)");
+  text = text.replace(/SUM\(a\.status='([^']+)'\)/g, "COUNT(*) FILTER (WHERE a.status='$1')");
+  text = text.replace(/SUM\(a\.status IN \(([^)]+)\)\)/g, "COUNT(*) FILTER (WHERE a.status IN ($1))");
+  text = text.replace(/DELETE (\w+) FROM ([^\s]+) (\w+) JOIN ([^\s]+) (\w+) ON/g,
+    'DELETE FROM $2 $3 USING $4 $5 WHERE');
+  text = text.replace(/INSERT IGNORE INTO/g, 'INSERT INTO');
+  if (/INSERT INTO (class_members|course_enrollments)\b/i.test(text) && !/ON CONFLICT/i.test(text)) {
+    text += ' ON CONFLICT DO NOTHING';
+  }
+  let i = 0;
+  text = text.replace(/\?/g, () => '$' + (++i));
+  if (/^\s*INSERT\s/i.test(text) && !/\bRETURNING\b/i.test(text)) text += ' RETURNING id';
+  const result = await db.query(text, p);
+  result.insertId = result.rows[0]?.id;
+  result.affectedRows = result.rowCount;
+  return result.rows;
+};
 const J = s => (typeof s === 'string' ? JSON.parse(s) : s || null);
 const fail = (code, msg) => Object.assign(new Error(msg), { code });
 const wrap = f => (req, res) => f(req, res).catch(e => { if (e.code > 0 && e.code < 600) return res.status(e.code).json({ error: e.message }); console.error(e); res.status(500).json({ error: e.message }); });
@@ -54,64 +73,15 @@ async function initDb() {
   if (dbInitPromise) return dbInitPromise;
 
   dbInitPromise = (async () => {
-    const cfg = {
-      host: process.env.DB_HOST,
-      port: Number(process.env.DB_PORT || 3306),
-      user: process.env.DB_USER,
-      password: process.env.DB_PASSWORD,
-      database: process.env.DB_NAME,
-      charset: 'utf8mb4',
-      waitForConnections: true,
-      connectionLimit: 5,
-      queueLimit: 0,
-      ssl: process.env.DB_SSL === 'false' ? undefined : { rejectUnauthorized: false },
-      connectTimeout: Number(process.env.DB_CONNECT_TIMEOUT_MS || 10000)
-    };
-
-    db = mysql.createPool(cfg);
-  const tables = [
-    `users(id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(120) NOT NULL, email VARCHAR(190) NOT NULL UNIQUE, pass VARCHAR(100) NOT NULL, role ENUM('admin','teacher','student') NOT NULL)`,
-    `classes(id INT AUTO_INCREMENT PRIMARY KEY, teacher_id INT NOT NULL, name VARCHAR(150) NOT NULL, code VARCHAR(12) NOT NULL UNIQUE)`,
-    `class_members(class_id INT NOT NULL, user_id INT NOT NULL, PRIMARY KEY(class_id,user_id))`,
-    `exams(id INT AUTO_INCREMENT PRIMARY KEY, teacher_id INT NOT NULL, class_id INT NULL, title VARCHAR(200) NOT NULL, duration_min INT NOT NULL DEFAULT 45, status ENUM('draft','published') NOT NULL DEFAULT 'draft', show_result TINYINT NOT NULL DEFAULT 1, bank LONGTEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
-    `variants(id INT AUTO_INCREMENT PRIMARY KEY, exam_id INT NOT NULL, code VARCHAR(10) NOT NULL, hash CHAR(40) NOT NULL, data LONGTEXT NOT NULL, UNIQUE(exam_id,hash), INDEX(exam_id))`,
-    `exam_raw(exam_id INT PRIMARY KEY, raw LONGTEXT)`,
-    `attempts(id INT AUTO_INCREMENT PRIMARY KEY, exam_id INT NOT NULL, student_id INT NOT NULL, variant_id INT NOT NULL, started_at DATETIME NOT NULL, submitted_at DATETIME NULL, answers LONGTEXT, detail LONGTEXT, total DECIMAL(5,2) DEFAULT 0, earned DECIMAL(7,2) DEFAULT 0, max_total DECIMAL(7,2) DEFAULT 0, status ENUM('doing','grading','pending','graded') NOT NULL DEFAULT 'doing', UNIQUE(exam_id,student_id))`
-    ,`question_bank(id INT AUTO_INCREMENT PRIMARY KEY, teacher_id INT NOT NULL, subject VARCHAR(120) NOT NULL, grade_level VARCHAR(30), topic VARCHAR(150), difficulty ENUM('recognition','comprehension','application') NOT NULL DEFAULT 'comprehension', type ENUM('mcq','tf','short','essay') NOT NULL, text LONGTEXT NOT NULL, options LONGTEXT, answer JSON NULL, statements LONGTEXT, tf_answers JSON NULL, points DECIMAL(5,2) NOT NULL DEFAULT 1, rubric LONGTEXT, sample LONGTEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX(teacher_id,subject,topic))`
-    ,`grade_history(id BIGINT AUTO_INCREMENT PRIMARY KEY, attempt_id INT NOT NULL, position INT NOT NULL, source ENUM('ai','manual','regrade') NOT NULL, scores JSON NOT NULL, feedback TEXT NULL, changed_by INT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX(attempt_id,created_at))`
-    ,`courses(id INT AUTO_INCREMENT PRIMARY KEY, teacher_id INT NOT NULL, title VARCHAR(200) NOT NULL, subject VARCHAR(120), description TEXT, published TINYINT NOT NULL DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX(teacher_id,published))`
-    ,`course_lessons(id INT AUTO_INCREMENT PRIMARY KEY, course_id INT NOT NULL, title VARCHAR(200) NOT NULL, content MEDIUMTEXT, position INT NOT NULL DEFAULT 1, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX(course_id,position))`
-    ,`course_enrollments(course_id INT NOT NULL, student_id INT NOT NULL, enrolled_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(course_id,student_id))`
-    ,`lesson_progress(student_id INT NOT NULL, lesson_id INT NOT NULL, completed_at DATETIME NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY(student_id,lesson_id))`
-  ];
-    for (const t of tables) {
-      await db.query('CREATE TABLE IF NOT EXISTS ' + t + ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
-    }
-    await db.query("ALTER TABLE users MODIFY role ENUM('admin','teacher','student') NOT NULL");
-    await db.query('ALTER TABLE exams ADD COLUMN IF NOT EXISTS opens_at DATETIME NULL');
-    await db.query('ALTER TABLE exams ADD COLUMN IF NOT EXISTS closes_at DATETIME NULL');
-    await db.query('ALTER TABLE exams ADD COLUMN IF NOT EXISTS max_attempts INT NOT NULL DEFAULT 1');
-    await db.query('ALTER TABLE exams ADD COLUMN IF NOT EXISTS monitoring_enabled TINYINT NOT NULL DEFAULT 0');
-    await db.query('ALTER TABLE exams ADD COLUMN IF NOT EXISTS max_tab_leaves INT NOT NULL DEFAULT 3');
-    await db.query(`CREATE TABLE IF NOT EXISTS attempt_events(
-      id BIGINT AUTO_INCREMENT PRIMARY KEY,
-      attempt_id INT NOT NULL,
-      event_type VARCHAR(60) NOT NULL,
-      details JSON NULL,
-      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      INDEX(attempt_id,created_at)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
-    const [attemptIndexes] = await db.query(`SELECT DISTINCT INDEX_NAME
-      FROM information_schema.STATISTICS
-      WHERE TABLE_SCHEMA=? AND TABLE_NAME='attempts' AND NON_UNIQUE=0`, [process.env.DB_NAME]);
-    for (const row of attemptIndexes) {
-      const [columns] = await db.query(`SELECT COLUMN_NAME FROM information_schema.STATISTICS
-        WHERE TABLE_SCHEMA=? AND TABLE_NAME='attempts' AND INDEX_NAME=? ORDER BY SEQ_IN_INDEX`, [process.env.DB_NAME, row.INDEX_NAME]);
-      const names = columns.map(c => c.COLUMN_NAME);
-      if (names.length === 2 && names[0] === 'exam_id' && names[1] === 'student_id') {
-        await db.query('ALTER TABLE attempts DROP INDEX `' + row.INDEX_NAME.replace(/`/g, '') + '`');
-      }
-    }
+      const connectionString = process.env.SUPABASE_DATABASE_URL;
+      if (!connectionString) throw new Error('Missing SUPABASE_DATABASE_URL');
+      db = new Pool({
+        connectionString,
+        max: 5,
+        ssl: process.env.DB_SSL === 'false' ? false : { rejectUnauthorized: false },
+        connectionTimeoutMillis: Number(process.env.DB_CONNECT_TIMEOUT_MS || 10000)
+      });
+    await db.query('SELECT 1');
     return db;
   })();
 
@@ -160,7 +130,7 @@ app.post('/api/classes', T, wrap(async (req, res) => {
   if (!req.body.name) throw fail(400, 'Nhập tên lớp');
   for (let i = 0; i < 5; i++) {
     const code = Math.random().toString(36).slice(2, 8).toUpperCase();
-    try { const r = await Q('INSERT INTO classes(teacher_id,name,code) VALUES(?,?,?)', [req.user.id, req.body.name, code]); return res.json({ id: r.insertId, code }); } catch (e) { if (e.code !== 'ER_DUP_ENTRY') throw e; }
+    try { const r = await Q('INSERT INTO classes(teacher_id,name,code) VALUES(?,?,?)', [req.user.id, req.body.name, code]); return res.json({ id: r.insertId, code }); } catch (e) { if (e.code !== '23505') throw e; }
   }
   throw fail(500, 'Không tạo được mã lớp');
 }));
@@ -721,16 +691,6 @@ app.put('/api/admin/users/:id', A, wrap(async (req, res) => {
 // Giao diện React: mọi đường dẫn không phải /api đều trả về index.html
 if (fs.existsSync(CLIENT_DIST)) app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(CLIENT_DIST, 'index.html')));
 
-// Netlify Functions handler; local development still supports: node server.js
-if (serverless) {
-  const serverlessHandler = serverless(app);
-  module.exports.handler = async (event, context) => {
-    context.callbackWaitsForEmptyEventLoop = false;
-    await initDb();
-    return serverlessHandler(event, context);
-  };
-}
-
 if (require.main === module) {
   initDb()
     .then(() => {
@@ -738,7 +698,7 @@ if (require.main === module) {
       app.listen(port, () => console.log('Auto-exam chạy tại http://localhost:' + port));
     })
     .catch(err => {
-      console.error('Không kết nối được MySQL:', err.message);
+      console.error('Không kết nối được Supabase/Postgres:', err.message);
       process.exit(1);
     });
 }

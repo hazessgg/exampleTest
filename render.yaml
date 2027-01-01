@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: exampletest
+    runtime: node
+    plan: free
+    buildCommand: npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: SUPABASE_DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: TEACHER_CODE
+        sync: false
+      - key: ADMIN_CODE
+        sync: false
+      - key: AI_KEY
+        sync: false
+      - key: AI_URL
+        value: https://api.groq.com/openai/v1/chat/completions
+      - key: AI_MODEL
+        value: openai/gpt-oss-20b
