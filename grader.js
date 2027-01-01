@@ -159,4 +159,4 @@ async function aiFormat(bank) {
   return out;
 }
 
-module.exports = { aiFormat, aiFillAnswers, missing, makeVariants, buildPaper, gradeObjective, summarize, gradeEssayAI, genRubricAI, round, clamp };
+module.exports = { aiFormat, aiFillAnswers, missing, makeVariants, buildPaper, gradeObjective, summarize, gradeEssayAI, genRubricAI, callAI, round, clamp };

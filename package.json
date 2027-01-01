@@ -2,7 +2,14 @@
   "name": "auto-exam",
   "version": "1.0.0",
   "private": true,
-  "scripts": { "start": "node server.js", "test": "node test.js" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js",
+    "client:install": "npm --prefix client install",
+    "client:build": "npm --prefix client run build",
+    "build": "npm run client:install && npm run client:build",
+    "dev:client": "npm --prefix client run dev"
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "dotenv": "^16.4.5",
@@ -11,6 +18,11 @@
     "jsonwebtoken": "^9.0.2",
     "multer": "^1.4.5-lts.1",
     "mysql2": "^3.11.0",
-    "pdf-parse": "^1.1.1"
+    "pdf-parse": "^1.1.1",
+    "serverless-http": "^4.0.0"
+  },
+  "overrides": {
+    "unzipper": "^0.12.5",
+    "uuid": "^11.1.1"
   }
 }

@@ -1,0 +1,19 @@
+batch:
+  status: completed
+  scope: "AI tutoring, topic practice, courses, lessons, and learning progress"
+tasks:
+  - id: LEARNING-AI
+    status: completed
+    requirements:
+      - "AI explain knowledge by topic"
+      - "AI generate practice questions"
+  - id: COURSE-PROGRESS
+    status: completed
+    requirements:
+      - "Teacher creates/publishes courses and lessons"
+      - "Student enrolls and marks lessons complete"
+      - "Student dashboard shows learning progress"
+validation:
+  tests: "npm test"
+  build: "npm run client:build"
+  backend_syntax: "node --check server.js"

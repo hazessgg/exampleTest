@@ -6,15 +6,17 @@ const multer = require('multer');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const path = require('path');
+const fs = require('fs');
 const ExcelJS = require('exceljs');
-const serverless = require('serverless-http');
+let serverless = null;
+try { serverless = require('serverless-http'); } catch { /* chỉ cần khi deploy Netlify */ }
 
 const { extract, parseText } = require('./parser');
 const G = require('./grader');
 
 const SECRET = process.env.JWT_SECRET;
 if (!SECRET) throw new Error('Missing JWT_SECRET');
-if (!process.env.DB_HOST || !process.env.DB_USER || !process.env.DB_PASSWORD || !process.env.DB_NAME) {
+if (!process.env.DB_HOST || !process.env.DB_USER || process.env.DB_PASSWORD === undefined || !process.env.DB_NAME) {
   throw new Error('Missing database environment variables: DB_HOST, DB_USER, DB_PASSWORD, DB_NAME');
 }
 
@@ -27,21 +29,25 @@ const upload = multer({
 });
 const app = express();
 app.use(express.json({ limit: '10mb' }));
+const CLIENT_DIST = path.join(__dirname, 'client', 'dist');
+if (fs.existsSync(CLIENT_DIST)) app.use(express.static(CLIENT_DIST));
 app.use(express.static(path.join(__dirname, 'public')));
 
-let db;
+
 const Q = async (sql, p) => (await db.query(sql, p))[0];
-const J = s => (s ? JSON.parse(s) : null);
+const J = s => (typeof s === 'string' ? JSON.parse(s) : s || null);
 const fail = (code, msg) => Object.assign(new Error(msg), { code });
 const wrap = f => (req, res) => f(req, res).catch(e => { if (e.code > 0 && e.code < 600) return res.status(e.code).json({ error: e.message }); console.error(e); res.status(500).json({ error: e.message }); });
 const auth = roles => (req, res, next) => {
   try {
-    req.user = jwt.verify((req.headers.authorization || '').slice(7), SECRET);
+    const header = req.headers.authorization || '';
+    if (!header.startsWith('Bearer ')) return res.status(401).json({ error: 'Chưa đăng nhập' });
+    req.user = jwt.verify(header.slice(7), SECRET);
     if (roles && !roles.includes(req.user.role)) return res.status(403).json({ error: 'Không đủ quyền' });
     next();
   } catch { res.status(401).json({ error: 'Chưa đăng nhập' }); }
 };
-const T = auth(['teacher']), S = auth(['student']), ANY = auth();
+const T = auth(['teacher']), S = auth(['student']), ANY = auth(['admin', 'teacher', 'student']);
 
 async function initDb() {
   if (db) return db;
@@ -58,21 +64,53 @@ async function initDb() {
       waitForConnections: true,
       connectionLimit: 5,
       queueLimit: 0,
-      ssl: process.env.DB_SSL === 'false' ? undefined : { rejectUnauthorized: false }
+      ssl: process.env.DB_SSL === 'false' ? undefined : { rejectUnauthorized: false },
+      connectTimeout: Number(process.env.DB_CONNECT_TIMEOUT_MS || 10000)
     };
 
     db = mysql.createPool(cfg);
   const tables = [
-    `users(id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(120) NOT NULL, email VARCHAR(190) NOT NULL UNIQUE, pass VARCHAR(100) NOT NULL, role ENUM('teacher','student') NOT NULL)`,
+    `users(id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(120) NOT NULL, email VARCHAR(190) NOT NULL UNIQUE, pass VARCHAR(100) NOT NULL, role ENUM('admin','teacher','student') NOT NULL)`,
     `classes(id INT AUTO_INCREMENT PRIMARY KEY, teacher_id INT NOT NULL, name VARCHAR(150) NOT NULL, code VARCHAR(12) NOT NULL UNIQUE)`,
     `class_members(class_id INT NOT NULL, user_id INT NOT NULL, PRIMARY KEY(class_id,user_id))`,
     `exams(id INT AUTO_INCREMENT PRIMARY KEY, teacher_id INT NOT NULL, class_id INT NULL, title VARCHAR(200) NOT NULL, duration_min INT NOT NULL DEFAULT 45, status ENUM('draft','published') NOT NULL DEFAULT 'draft', show_result TINYINT NOT NULL DEFAULT 1, bank LONGTEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
     `variants(id INT AUTO_INCREMENT PRIMARY KEY, exam_id INT NOT NULL, code VARCHAR(10) NOT NULL, hash CHAR(40) NOT NULL, data LONGTEXT NOT NULL, UNIQUE(exam_id,hash), INDEX(exam_id))`,
     `exam_raw(exam_id INT PRIMARY KEY, raw LONGTEXT)`,
     `attempts(id INT AUTO_INCREMENT PRIMARY KEY, exam_id INT NOT NULL, student_id INT NOT NULL, variant_id INT NOT NULL, started_at DATETIME NOT NULL, submitted_at DATETIME NULL, answers LONGTEXT, detail LONGTEXT, total DECIMAL(5,2) DEFAULT 0, earned DECIMAL(7,2) DEFAULT 0, max_total DECIMAL(7,2) DEFAULT 0, status ENUM('doing','grading','pending','graded') NOT NULL DEFAULT 'doing', UNIQUE(exam_id,student_id))`
+    ,`question_bank(id INT AUTO_INCREMENT PRIMARY KEY, teacher_id INT NOT NULL, subject VARCHAR(120) NOT NULL, grade_level VARCHAR(30), topic VARCHAR(150), difficulty ENUM('recognition','comprehension','application') NOT NULL DEFAULT 'comprehension', type ENUM('mcq','tf','short','essay') NOT NULL, text LONGTEXT NOT NULL, options LONGTEXT, answer JSON NULL, statements LONGTEXT, tf_answers JSON NULL, points DECIMAL(5,2) NOT NULL DEFAULT 1, rubric LONGTEXT, sample LONGTEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX(teacher_id,subject,topic))`
+    ,`grade_history(id BIGINT AUTO_INCREMENT PRIMARY KEY, attempt_id INT NOT NULL, position INT NOT NULL, source ENUM('ai','manual','regrade') NOT NULL, scores JSON NOT NULL, feedback TEXT NULL, changed_by INT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX(attempt_id,created_at))`
+    ,`courses(id INT AUTO_INCREMENT PRIMARY KEY, teacher_id INT NOT NULL, title VARCHAR(200) NOT NULL, subject VARCHAR(120), description TEXT, published TINYINT NOT NULL DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX(teacher_id,published))`
+    ,`course_lessons(id INT AUTO_INCREMENT PRIMARY KEY, course_id INT NOT NULL, title VARCHAR(200) NOT NULL, content MEDIUMTEXT, position INT NOT NULL DEFAULT 1, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX(course_id,position))`
+    ,`course_enrollments(course_id INT NOT NULL, student_id INT NOT NULL, enrolled_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(course_id,student_id))`
+    ,`lesson_progress(student_id INT NOT NULL, lesson_id INT NOT NULL, completed_at DATETIME NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY(student_id,lesson_id))`
   ];
     for (const t of tables) {
       await db.query('CREATE TABLE IF NOT EXISTS ' + t + ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    }
+    await db.query("ALTER TABLE users MODIFY role ENUM('admin','teacher','student') NOT NULL");
+    await db.query('ALTER TABLE exams ADD COLUMN IF NOT EXISTS opens_at DATETIME NULL');
+    await db.query('ALTER TABLE exams ADD COLUMN IF NOT EXISTS closes_at DATETIME NULL');
+    await db.query('ALTER TABLE exams ADD COLUMN IF NOT EXISTS max_attempts INT NOT NULL DEFAULT 1');
+    await db.query('ALTER TABLE exams ADD COLUMN IF NOT EXISTS monitoring_enabled TINYINT NOT NULL DEFAULT 0');
+    await db.query('ALTER TABLE exams ADD COLUMN IF NOT EXISTS max_tab_leaves INT NOT NULL DEFAULT 3');
+    await db.query(`CREATE TABLE IF NOT EXISTS attempt_events(
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      attempt_id INT NOT NULL,
+      event_type VARCHAR(60) NOT NULL,
+      details JSON NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX(attempt_id,created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+    const [attemptIndexes] = await db.query(`SELECT DISTINCT INDEX_NAME
+      FROM information_schema.STATISTICS
+      WHERE TABLE_SCHEMA=? AND TABLE_NAME='attempts' AND NON_UNIQUE=0`, [process.env.DB_NAME]);
+    for (const row of attemptIndexes) {
+      const [columns] = await db.query(`SELECT COLUMN_NAME FROM information_schema.STATISTICS
+        WHERE TABLE_SCHEMA=? AND TABLE_NAME='attempts' AND INDEX_NAME=? ORDER BY SEQ_IN_INDEX`, [process.env.DB_NAME, row.INDEX_NAME]);
+      const names = columns.map(c => c.COLUMN_NAME);
+      if (names.length === 2 && names[0] === 'exam_id' && names[1] === 'student_id') {
+        await db.query('ALTER TABLE attempts DROP INDEX `' + row.INDEX_NAME.replace(/`/g, '') + '`');
+      }
     }
     return db;
   })();
@@ -92,15 +130,24 @@ app.post('/api/register', wrap(async (req, res) => {
   const { name, email, password, role, teacherCode } = req.body;
   if (!name || !email || !password || password.length < 6) throw fail(400, 'Nhập đủ họ tên, email, mật khẩu (≥ 6 ký tự)');
   if (role === 'teacher' && (!process.env.TEACHER_CODE || teacherCode !== process.env.TEACHER_CODE)) throw fail(403, 'Mã giáo viên không đúng');
-  if ((await Q('SELECT id FROM users WHERE email=?', [email])).length) throw fail(409, 'Email đã được đăng ký');
-  const r = await Q('INSERT INTO users(name,email,pass,role) VALUES(?,?,?,?)', [name.trim(), email.trim().toLowerCase(), await bcrypt.hash(password, 10), role === 'teacher' ? 'teacher' : 'student']);
-  const u = { id: r.insertId, name: name.trim(), role: role === 'teacher' ? 'teacher' : 'student' };
+  if (role === 'admin' && (!process.env.ADMIN_CODE || req.body.adminCode !== process.env.ADMIN_CODE)) throw fail(403, 'Mã quản trị không đúng');
+  const accountRole = ['admin', 'teacher', 'student'].includes(role) ? role : 'student';
+  const normalizedEmail = email.trim().toLowerCase();
+  if ((await Q('SELECT id FROM users WHERE email=?', [normalizedEmail])).length) throw fail(409, 'Email đã được đăng ký');
+  const r = await Q('INSERT INTO users(name,email,pass,role) VALUES(?,?,?,?)', [name.trim(), email.trim().toLowerCase(), await bcrypt.hash(password, 10), accountRole]);
+  const u = { id: r.insertId, name: name.trim(), role: accountRole };
   res.json({ token: sign(u), user: u });
 }));
 app.post('/api/login', wrap(async (req, res) => {
   const [u] = await Q('SELECT * FROM users WHERE email=?', [String(req.body.email || '').trim().toLowerCase()]);
   if (!u || !(await bcrypt.compare(req.body.password || '', u.pass))) throw fail(401, 'Sai email hoặc mật khẩu');
   res.json({ token: sign(u), user: { id: u.id, name: u.name, role: u.role } });
+}));
+
+app.get('/api/health', wrap(async (req, res) => {
+  await initDb();
+  await db.query('SELECT 1');
+  res.json({ ok: true, service: 'auto-exam', database: 'up' });
 }));
 
 /* ---------- Lớp học ---------- */
@@ -137,15 +184,24 @@ async function myExam(id, user) {
   if (!e) throw fail(404, 'Không tìm thấy đề');
   return e;
 }
-const examOut = e => ({ id: e.id, title: e.title, duration_min: e.duration_min, status: e.status, class_id: e.class_id, show_result: e.show_result });
+const examOut = e => ({
+  id: e.id, title: e.title, duration_min: e.duration_min, status: e.status,
+  class_id: e.class_id, show_result: e.show_result, opens_at: e.opens_at,
+  closes_at: e.closes_at, max_attempts: e.max_attempts,
+  monitoring_enabled: e.monitoring_enabled, max_tab_leaves: e.max_tab_leaves
+});
 
 app.get('/api/exams', ANY, wrap(async (req, res) => {
   if (req.user.role === 'teacher') return res.json(await Q(`SELECT e.id,e.title,e.duration_min,e.status,e.class_id,c.name class_name,
     (SELECT COUNT(*) FROM variants v WHERE v.exam_id=e.id) variants,(SELECT COUNT(*) FROM attempts a WHERE a.exam_id=e.id AND a.submitted_at IS NOT NULL) submitted
     FROM exams e LEFT JOIN classes c ON c.id=e.class_id WHERE e.teacher_id=? ORDER BY e.id DESC`, [req.user.id]));
-  res.json(await Q(`SELECT e.id,e.title,e.duration_min,c.name class_name,a.id attempt_id,a.status,a.submitted_at,a.total
+  res.json(await Q(`SELECT e.id,e.title,e.duration_min,e.opens_at,e.closes_at,e.max_attempts,c.name class_name,
+    a.id attempt_id,a.status,a.submitted_at,a.total,
+    (SELECT COUNT(*) FROM attempts x WHERE x.exam_id=e.id AND x.student_id=?) attempts_used
     FROM exams e JOIN class_members m ON m.class_id=e.class_id AND m.user_id=? LEFT JOIN classes c ON c.id=e.class_id
-    LEFT JOIN attempts a ON a.exam_id=e.id AND a.student_id=? WHERE e.status='published' ORDER BY e.id DESC`, [req.user.id, req.user.id]));
+    LEFT JOIN attempts a ON a.id=(SELECT x.id FROM attempts x WHERE x.exam_id=e.id AND x.student_id=? ORDER BY x.id DESC LIMIT 1)
+    WHERE e.status='published' ORDER BY e.id DESC`,
+  [req.user.id, req.user.id, req.user.id]));
 }));
 
 app.post('/api/exams/upload', T, upload.single('file'), wrap(async (req, res) => {
@@ -169,7 +225,15 @@ app.put('/api/exams/:id', T, wrap(async (req, res) => {
   const newBank = b.bank ? JSON.stringify(b.bank) : e.bank, changed = newBank !== e.bank; // chỉ coi là "sửa đề" khi nội dung đề thật sự đổi
   if (changed && (await Q('SELECT 1 FROM attempts WHERE exam_id=? LIMIT 1', [e.id])).length) throw fail(409, 'Đã có học sinh làm bài, không thể sửa nội dung đề');
   if (changed) await Q('DELETE FROM variants WHERE exam_id=?', [e.id]); // sửa đề => phải sinh lại mã đề
-  await Q('UPDATE exams SET title=?,duration_min=?,class_id=?,show_result=?,bank=? WHERE id=?', [b.title ?? e.title, +b.duration_min || e.duration_min, b.class_id === undefined ? e.class_id : b.class_id || null, b.show_result ?? e.show_result, newBank, e.id]);
+  const opensAt = b.opens_at === undefined ? e.opens_at : b.opens_at || null;
+  const closesAt = b.closes_at === undefined ? e.closes_at : b.closes_at || null;
+  const maxAttempts = Math.min(Math.max(+b.max_attempts || 1, 1), 10);
+  const maxLeaves = Math.min(Math.max(+b.max_tab_leaves || 0, 0), 20);
+  await Q(`UPDATE exams SET title=?,duration_min=?,class_id=?,show_result=?,bank=?,opens_at=?,closes_at=?,
+    max_attempts=?,monitoring_enabled=?,max_tab_leaves=? WHERE id=?`,
+  [b.title ?? e.title, +b.duration_min || e.duration_min, b.class_id === undefined ? e.class_id : b.class_id || null,
+    b.show_result ?? e.show_result, newBank, opensAt, closesAt, maxAttempts,
+    b.monitoring_enabled ? 1 : 0, maxLeaves, e.id]);
   res.json({ ok: true, variantsReset: changed });
 }));
 app.delete('/api/exams/:id', T, wrap(async (req, res) => {
@@ -196,6 +260,33 @@ app.post('/api/exams/:id/variants', T, wrap(async (req, res) => {
   await Q('DELETE FROM variants WHERE exam_id=?', [e.id]);
   for (const v of vs) await Q('INSERT INTO variants(exam_id,code,hash,data) VALUES(?,?,?,?)', [e.id, v.code, v.hash, JSON.stringify({ items: v.items })]);
   res.json({ created: vs.length, requested: count, note: vs.length < count ? 'Đề quá ít câu nên chỉ tạo được ' + vs.length + ' mã khác nhau hoàn toàn' : null });
+}));
+
+app.post('/api/exams/:id/from-question-bank', T, wrap(async (req, res) => {
+  const e = await myExam(req.params.id, req.user);
+  if ((await Q('SELECT 1 FROM attempts WHERE exam_id=? LIMIT 1', [e.id])).length) throw fail(409, 'Đã có học sinh làm bài, không thể thay đổi đề');
+  const ids = [...new Set((req.body.ids || []).map(Number).filter(Number.isInteger))];
+  if (!ids.length) throw fail(400, 'Chọn ít nhất một câu hỏi');
+  const placeholders = ids.map(() => '?').join(',');
+  const rows = await Q(`SELECT type,text,options,answer,statements,tf_answers,points,rubric,sample
+    FROM question_bank WHERE teacher_id=? AND id IN (${placeholders})`, [req.user.id, ...ids]);
+  if (!rows.length) throw fail(404, 'Không tìm thấy câu hỏi');
+  const bank = J(e.bank);
+  for (const row of rows) bank.push({
+    type: row.type,
+    text: row.text,
+    options: J(row.options),
+    answer: J(row.answer),
+    statements: J(row.statements),
+    tfAnswers: J(row.tf_answers),
+    points: +row.points,
+    rubric: J(row.rubric),
+    sample: row.sample,
+    warn: []
+  });
+  await Q('UPDATE exams SET bank=? WHERE id=?', [JSON.stringify(bank), e.id]);
+  await Q('DELETE FROM variants WHERE exam_id=?', [e.id]);
+  res.json({ added: rows.length, total: bank.length });
 }));
 app.post('/api/exams/:id/ai-rubric', T, wrap(async (req, res) => {
   const e = await myExam(req.params.id, req.user), bank = J(e.bank);
@@ -241,17 +332,36 @@ async function sweep(examId) {
 app.post('/api/exams/:id/start', S, wrap(async (req, res) => {
   const [e] = await Q(`SELECT e.* FROM exams e JOIN class_members m ON m.class_id=e.class_id AND m.user_id=? WHERE e.id=? AND e.status='published'`, [req.user.id, req.params.id]);
   if (!e) throw fail(404, 'Đề thi không tồn tại hoặc bạn không thuộc lớp');
-  let [a] = await Q('SELECT * FROM attempts WHERE exam_id=? AND student_id=?', [e.id, req.user.id]);
-  if (a?.submitted_at) throw fail(409, 'Bạn đã nộp bài này rồi');
+  const now = new Date();
+  if (e.opens_at && now < new Date(e.opens_at)) throw fail(409, 'Đề thi chưa mở');
+  if (e.closes_at && now > new Date(e.closes_at)) throw fail(409, 'Đề thi đã đóng');
+  const attempts = await Q('SELECT * FROM attempts WHERE exam_id=? AND student_id=? ORDER BY id DESC', [e.id, req.user.id]);
+  const submitted = attempts.filter(a => a.submitted_at);
+  let a = attempts.find(x => !x.submitted_at);
+  if (!a && submitted.length >= (e.max_attempts || 1)) throw fail(409, 'Bạn đã hết số lần làm bài');
   if (!a) {
     const [v] = await Q('SELECT v.id FROM variants v WHERE v.exam_id=? ORDER BY (SELECT COUNT(*) FROM attempts x WHERE x.variant_id=v.id), RAND() LIMIT 1', [e.id]); // chia đều mã đề
-    try { await Q('INSERT INTO attempts(exam_id,student_id,variant_id,started_at,answers) VALUES(?,?,?,NOW(),?)', [e.id, req.user.id, v.id, '{}']); } catch (x) { if (x.code !== 'ER_DUP_ENTRY') throw x; }
-    [a] = await Q('SELECT * FROM attempts WHERE exam_id=? AND student_id=?', [e.id, req.user.id]);
+    if (!v) throw fail(409, 'Đề thi chưa có mã đề');
+    const r = await Q('INSERT INTO attempts(exam_id,student_id,variant_id,started_at,answers) VALUES(?,?,?,NOW(),?)', [e.id, req.user.id, v.id, '{}']);
+    [a] = await Q('SELECT * FROM attempts WHERE id=?', [r.insertId]);
   }
   const [{ remain }] = await Q(`SELECT ${REMAIN} remain FROM attempts a JOIN exams e ON e.id=a.exam_id WHERE a.id=?`, [a.id]);
   if (remain <= 0) { await finish(a.id); throw fail(409, 'Đã hết giờ làm bài'); }
   const [v] = await Q('SELECT code,data FROM variants WHERE id=?', [a.variant_id]);
-  res.json({ attempt_id: a.id, remain, title: e.title, code: v.code, paper: G.buildPaper(J(e.bank), J(v.data)), answers: J(a.answers) || {} });
+  res.json({
+    attempt_id: a.id, remain, title: e.title, code: v.code,
+    paper: G.buildPaper(J(e.bank), J(v.data)), answers: J(a.answers) || {},
+    monitoring: { enabled: !!e.monitoring_enabled, maxTabLeaves: e.max_tab_leaves || 0 }
+  });
+}));
+
+app.post('/api/attempts/:id/events', S, wrap(async (req, res) => {
+  const a = await myAttempt(req.params.id, req.user.id);
+  const allowed = ['tab_hidden', 'fullscreen_exit', 'window_blur'];
+  if (!allowed.includes(req.body.type)) throw fail(400, 'Loại sự kiện không hợp lệ');
+  await Q('INSERT INTO attempt_events(attempt_id,event_type,details) VALUES(?,?,?)',
+    [a.id, req.body.type, JSON.stringify({ occurred_at: new Date().toISOString(), userAgent: req.headers['user-agent'] || null })]);
+  res.json({ ok: true });
 }));
 async function myAttempt(id, uid) {
   const [a] = await Q(`SELECT a.*,${REMAIN} remain FROM attempts a JOIN exams e ON e.id=a.exam_id WHERE a.id=? AND a.student_id=?`, [id, uid]);
@@ -283,10 +393,10 @@ async function saveItems(id, items, submit) {
   await Q(`UPDATE attempts SET detail=?,total=?,earned=?,max_total=?,status=? ${submit ? ',submitted_at=NOW()' : ''} WHERE id=?`, [JSON.stringify(items), s.total, s.earned, s.max, s.pending ? 'grading' : 'graded', id]);
 }
 async function finish(id) {
-  const [chk] = await Q('SELECT id FROM attempts WHERE id=? AND submitted_at IS NULL', [id]);
-  if (!chk) return;
+  const reserve = await Q('UPDATE attempts SET submitted_at=NOW() WHERE id=? AND submitted_at IS NULL', [id]);
+  if (!reserve.affectedRows) return;
   const c = await loadCtx(id);
-  await saveItems(id, G.gradeObjective(c.bank, c.v, c.ans), true);
+  await saveItems(id, G.gradeObjective(c.bank, c.v, c.ans), false);
   aiGrade(id).catch(err => console.error('AI grade', id, err.message));
 }
 async function aiGrade(id, force) {
@@ -332,13 +442,26 @@ app.put('/api/attempts/:id/essay', T, wrap(async (req, res) => {
   it.criteria = rub.map((r, i) => ({ text: r.text, max: r.points, score: G.round(G.clamp(req.body.scores?.[i], 0, r.points)), comment: it.criteria?.[i]?.comment || '' }));
   it.earned = G.round(it.criteria.reduce((s, x) => s + x.score, 0)); it.manual = true; it.ai = false;
   if (req.body.feedback != null) it.feedback = String(req.body.feedback).slice(0, 800);
+  await Q('INSERT INTO grade_history(attempt_id,position,source,scores,feedback,changed_by) VALUES(?,?,?,?,?,?)',
+    [a0.id, it.pos, 'manual', JSON.stringify(it.criteria), it.feedback || null, req.user.id]);
   await saveItems(a0.id, c.items, false);
   res.json({ ok: true, earned: it.earned });
+}));
+
+app.get('/api/attempts/:id/events', T, wrap(async (req, res) => {
+  const [a] = await Q(`SELECT a.id FROM attempts a JOIN exams e ON e.id=a.exam_id
+    WHERE a.id=? AND e.teacher_id=?`, [req.params.id, req.user.id]);
+  if (!a) throw fail(404, 'Không tìm thấy bài');
+  res.json(await Q('SELECT event_type,details,created_at FROM attempt_events WHERE attempt_id=? ORDER BY created_at', [a.id]));
 }));
 app.post('/api/attempts/:id/regrade', T, wrap(async (req, res) => {
   const [a0] = await Q('SELECT a.id FROM attempts a JOIN exams e ON e.id=a.exam_id WHERE a.id=? AND e.teacher_id=? AND a.submitted_at IS NOT NULL', [req.params.id, req.user.id]);
   if (!a0) throw fail(404, 'Không tìm thấy bài');
   if (!process.env.AI_KEY) throw fail(400, 'Chưa cấu hình AI_KEY');
+  const c = await loadCtx(a0.id);
+  const essayItems = c.items.filter(i => i.type === 'essay');
+  for (const it of essayItems) await Q('INSERT INTO grade_history(attempt_id,position,source,scores,feedback,changed_by) VALUES(?,?,?,?,?,?)',
+    [a0.id, it.pos, 'regrade', JSON.stringify(it.criteria || []), it.feedback || null, req.user.id]);
   await aiGrade(a0.id, true);
   res.json({ ok: true });
 }));
@@ -377,14 +500,236 @@ app.get('/api/exams/:id/export', T, wrap(async (req, res) => {
   await wb.xlsx.write(res); res.end();
 }));
 
-// Netlify Functions handler; local development still supports: node server.js
-const serverlessHandler = serverless(app);
+app.get('/api/summary', T, wrap(async (req, res) => {
+  const [s] = await Q(`SELECT COUNT(*) submitted, SUM(a.status='graded') graded, SUM(a.status IN ('pending','grading')) waiting, ROUND(AVG(CASE WHEN a.status='graded' THEN a.total END),2) avg FROM attempts a JOIN exams e ON e.id=a.exam_id WHERE e.teacher_id=? AND a.submitted_at IS NOT NULL`, [req.user.id]);
+  const [st] = await Q('SELECT COUNT(DISTINCT m.user_id) students FROM class_members m JOIN classes c ON c.id=m.class_id WHERE c.teacher_id=?', [req.user.id]);
+  const [lv] = await Q(`SELECT COUNT(*) live FROM exams WHERE teacher_id=? AND status='published'`, [req.user.id]);
+  res.json({ submitted: +s.submitted || 0, graded: +s.graded || 0, waiting: +s.waiting || 0, avg: s.avg == null ? null : +s.avg, students: +st.students || 0, live: +lv.live || 0 });
+}));
 
-module.exports.handler = async (event, context) => {
-  context.callbackWaitsForEmptyEventLoop = false;
-  await initDb();
-  return serverlessHandler(event, context);
-};
+/* ---------- Ngân hàng câu hỏi ---------- */
+app.get('/api/question-bank', T, wrap(async (req, res) => {
+  const where = ['teacher_id=?'];
+  const params = [req.user.id];
+  if (req.query.subject) { where.push('subject=?'); params.push(req.query.subject); }
+  if (req.query.topic) { where.push('topic LIKE ?'); params.push('%' + req.query.topic + '%'); }
+  if (req.query.search) { where.push('text LIKE ?'); params.push('%' + req.query.search + '%'); }
+  res.json(await Q(`SELECT id,subject,grade_level,topic,difficulty,type,text,options,answer,statements,tf_answers,points,rubric,sample
+    FROM question_bank WHERE ${where.join(' AND ')} ORDER BY id DESC`, params));
+}));
+
+app.post('/api/question-bank', T, wrap(async (req, res) => {
+  const q = req.body;
+  const required = ['subject', 'type', 'text'];
+  if (required.some(k => !String(q[k] || '').trim())) throw fail(400, 'Nhập môn, dạng câu hỏi và nội dung');
+  const normalized = String(q.text).trim().replace(/\s+/g, ' ');
+  const [duplicate] = await Q('SELECT id FROM question_bank WHERE teacher_id=? AND LOWER(TRIM(text))=? LIMIT 1',
+    [req.user.id, normalized.toLowerCase()]);
+  if (duplicate) throw fail(409, 'Câu hỏi trùng với câu #' + duplicate.id);
+  const r = await Q(`INSERT INTO question_bank
+    (teacher_id,subject,grade_level,topic,difficulty,type,text,options,answer,statements,tf_answers,points,rubric,sample)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  [req.user.id, q.subject, q.grade_level || null, q.topic || null, q.difficulty || 'comprehension', q.type,
+    q.text, JSON.stringify(q.options || null), JSON.stringify(q.answer ?? null), JSON.stringify(q.statements || null),
+    JSON.stringify(q.tf_answers || null), +q.points || 1, JSON.stringify(q.rubric || null), q.sample || null]);
+  res.status(201).json({ id: r.insertId });
+}));
+
+app.delete('/api/question-bank/:id', T, wrap(async (req, res) => {
+  const r = await Q('DELETE FROM question_bank WHERE id=? AND teacher_id=?', [req.params.id, req.user.id]);
+  if (!r.affectedRows) throw fail(404, 'Không tìm thấy câu hỏi');
+  res.json({ ok: true });
+}));
+
+/* ---------- Khóa học, bài học và tiến độ ---------- */
+app.get('/api/courses', ANY, wrap(async (req, res) => {
+  if (req.user.role === 'student') {
+    return res.json(await Q(`SELECT c.*,u.name teacher_name,
+      (SELECT COUNT(*) FROM course_lessons l WHERE l.course_id=c.id) lesson_count,
+      (SELECT COUNT(*) FROM course_enrollments e WHERE e.course_id=c.id AND e.student_id=? AND e.course_id=c.id) enrolled,
+      (SELECT COUNT(*) FROM lesson_progress p JOIN course_lessons l ON l.id=p.lesson_id
+       WHERE l.course_id=c.id AND p.student_id=? AND p.completed_at IS NOT NULL) completed
+      FROM courses c JOIN users u ON u.id=c.teacher_id
+      WHERE c.published=1 ORDER BY c.id DESC`, [req.user.id, req.user.id]));
+  }
+  if (req.user.role === 'teacher') {
+    return res.json(await Q(`SELECT c.*,
+      (SELECT COUNT(*) FROM course_lessons l WHERE l.course_id=c.id) lesson_count,
+      (SELECT COUNT(*) FROM course_enrollments e WHERE e.course_id=c.id) student_count
+      FROM courses c WHERE c.teacher_id=? ORDER BY c.id DESC`, [req.user.id]));
+  }
+  return res.json(await Q(`SELECT c.*,u.name teacher_name,
+    (SELECT COUNT(*) FROM course_lessons l WHERE l.course_id=c.id) lesson_count
+    FROM courses c JOIN users u ON u.id=c.teacher_id ORDER BY c.id DESC`));
+}));
+
+app.post('/api/courses', T, wrap(async (req, res) => {
+  if (!String(req.body.title || '').trim()) throw fail(400, 'Nhập tên khóa học');
+  const r = await Q('INSERT INTO courses(teacher_id,title,subject,description,published) VALUES(?,?,?,?,?)',
+    [req.user.id, req.body.title.trim(), req.body.subject || null, req.body.description || null, req.body.published ? 1 : 0]);
+  res.status(201).json({ id: r.insertId });
+}));
+
+app.put('/api/courses/:id', T, wrap(async (req, res) => {
+  const [course] = await Q('SELECT id FROM courses WHERE id=? AND teacher_id=?', [req.params.id, req.user.id]);
+  if (!course) throw fail(404, 'Không tìm thấy khóa học');
+  await Q('UPDATE courses SET title=?,subject=?,description=?,published=? WHERE id=?',
+    [req.body.title, req.body.subject || null, req.body.description || null, req.body.published ? 1 : 0, req.params.id]);
+  res.json({ ok: true });
+}));
+
+app.delete('/api/courses/:id', T, wrap(async (req, res) => {
+  const [course] = await Q('SELECT id FROM courses WHERE id=? AND teacher_id=?', [req.params.id, req.user.id]);
+  if (!course) throw fail(404, 'Không tìm thấy khóa học');
+  await Q('DELETE FROM lesson_progress WHERE lesson_id IN (SELECT id FROM course_lessons WHERE course_id=?)', [req.params.id]);
+  await Q('DELETE FROM course_lessons WHERE course_id=?', [req.params.id]);
+  await Q('DELETE FROM course_enrollments WHERE course_id=?', [req.params.id]);
+  await Q('DELETE FROM courses WHERE id=?', [req.params.id]);
+  res.json({ ok: true });
+}));
+
+app.post('/api/courses/:id/enroll', S, wrap(async (req, res) => {
+  const [course] = await Q('SELECT id FROM courses WHERE id=? AND published=1', [req.params.id]);
+  if (!course) throw fail(404, 'Không tìm thấy khóa học');
+  await Q('INSERT IGNORE INTO course_enrollments(course_id,student_id) VALUES(?,?)', [req.params.id, req.user.id]);
+  res.json({ ok: true });
+}));
+
+app.get('/api/courses/:id', ANY, wrap(async (req, res) => {
+  const [course] = await Q(`SELECT c.*,u.name teacher_name FROM courses c JOIN users u ON u.id=c.teacher_id
+    WHERE c.id=? AND (c.published=1 OR c.teacher_id=? OR ?='admin')`, [req.params.id, req.user.id, req.user.role]);
+  if (!course) throw fail(404, 'Không tìm thấy khóa học');
+  const lessons = await Q(`SELECT l.*,
+    CASE WHEN p.completed_at IS NOT NULL THEN 1 ELSE 0 END completed
+    FROM course_lessons l LEFT JOIN lesson_progress p ON p.lesson_id=l.id AND p.student_id=?
+    WHERE l.course_id=? ORDER BY l.position,l.id`, [req.user.role === 'student' ? req.user.id : 0, req.params.id]);
+  res.json({ ...course, lessons });
+}));
+
+app.post('/api/courses/:id/lessons', T, wrap(async (req, res) => {
+  const [course] = await Q('SELECT id FROM courses WHERE id=? AND teacher_id=?', [req.params.id, req.user.id]);
+  if (!course) throw fail(404, 'Không tìm thấy khóa học');
+  if (!String(req.body.title || '').trim()) throw fail(400, 'Nhập tên bài học');
+  const r = await Q('INSERT INTO course_lessons(course_id,title,content,position) VALUES(?,?,?,?)',
+    [req.params.id, req.body.title.trim(), req.body.content || '', +req.body.position || 1]);
+  res.status(201).json({ id: r.insertId });
+}));
+
+app.put('/api/lessons/:id/progress', S, wrap(async (req, res) => {
+  const [lesson] = await Q(`SELECT l.id FROM course_lessons l JOIN course_enrollments e ON e.course_id=l.course_id
+    WHERE l.id=? AND e.student_id=?`, [req.params.id, req.user.id]);
+  if (!lesson) throw fail(403, 'Bạn chưa tham gia khóa học');
+  await Q(`INSERT INTO lesson_progress(student_id,lesson_id,completed_at)
+    VALUES(?,?,NOW()) ON DUPLICATE KEY UPDATE completed_at=NOW()`, [req.user.id, req.params.id]);
+  res.json({ ok: true });
+}));
+
+app.get('/api/learning/progress', S, wrap(async (req, res) => {
+  const [summary] = await Q(`SELECT
+    (SELECT COUNT(*) FROM course_enrollments WHERE student_id=?) enrolled_courses,
+    (SELECT COUNT(*) FROM lesson_progress WHERE student_id=? AND completed_at IS NOT NULL) completed_lessons,
+    (SELECT COUNT(*) FROM attempts WHERE student_id=? AND submitted_at IS NOT NULL) submitted_attempts,
+    (SELECT ROUND(AVG(total),2) FROM attempts WHERE student_id=? AND submitted_at IS NOT NULL) average_score`,
+  [req.user.id, req.user.id, req.user.id, req.user.id]);
+  const courses = await Q(`SELECT c.id,c.title,c.subject,
+    (SELECT COUNT(*) FROM course_lessons l WHERE l.course_id=c.id) total_lessons,
+    (SELECT COUNT(*) FROM lesson_progress p JOIN course_lessons l ON l.id=p.lesson_id
+     WHERE l.course_id=c.id AND p.student_id=? AND p.completed_at IS NOT NULL) completed_lessons
+    FROM courses c JOIN course_enrollments e ON e.course_id=c.id AND e.student_id=?`,
+  [req.user.id, req.user.id]);
+  res.json({
+    summary: {
+      enrolledCourses: +summary.enrolled_courses || 0,
+      completedLessons: +summary.completed_lessons || 0,
+      submittedAttempts: +summary.submitted_attempts || 0,
+      averageScore: summary.average_score == null ? null : +summary.average_score
+    },
+    courses
+  });
+}));
+
+app.post('/api/learning/ai-tutor', S, wrap(async (req, res) => {
+  if (!process.env.AI_KEY) throw fail(400, 'Chưa cấu hình AI_KEY');
+  const topic = String(req.body.topic || '').trim();
+  const question = String(req.body.question || '').trim();
+  if (!topic || !question) throw fail(400, 'Nhập chủ đề và câu hỏi');
+  const out = await G.callAI([
+    { role: 'system', content: 'Bạn là gia sư thân thiện. Giải thích ngắn gọn, từng bước, có ví dụ và câu hỏi tự kiểm tra. Không giả vờ biết thông tin chưa có. Chỉ trả JSON: {"explanation":"...","steps":["..."],"example":"...","checkQuestion":"..."}' },
+    { role: 'user', content: `Chủ đề: ${topic}\nCâu hỏi: ${question}` }
+  ]);
+  if (!out) throw fail(503, 'AI chưa sẵn sàng');
+  res.json({
+    explanation: String(out.explanation || '').slice(0, 4000),
+    steps: Array.isArray(out.steps) ? out.steps.slice(0, 10).map(String) : [],
+    example: String(out.example || '').slice(0, 2000),
+    checkQuestion: String(out.checkQuestion || '').slice(0, 1000)
+  });
+}));
+
+app.post('/api/learning/practice', S, wrap(async (req, res) => {
+  if (!process.env.AI_KEY) throw fail(400, 'Chưa cấu hình AI_KEY');
+  const topic = String(req.body.topic || '').trim();
+  if (!topic) throw fail(400, 'Nhập chủ đề');
+  const count = Math.min(Math.max(+req.body.count || 3, 1), 10);
+  const out = await G.callAI([
+    { role: 'system', content: `Tạo ${count} câu luyện tập theo chủ đề, có đáp án và giải thích ngắn. Chỉ trả JSON: {"questions":[{"text":"...","options":["..."],"answer":"...","explanation":"..."}]}` },
+    { role: 'user', content: `Chủ đề: ${topic}` }
+  ]);
+  if (!out?.questions) throw fail(503, 'AI chưa sẵn sàng');
+  res.json({ questions: out.questions.slice(0, count).map(q => ({
+    text: String(q.text || '').slice(0, 2000),
+    options: Array.isArray(q.options) ? q.options.slice(0, 4).map(String) : [],
+    answer: String(q.answer || '').slice(0, 500),
+    explanation: String(q.explanation || '').slice(0, 2000)
+  })) });
+}));
+
+/* ---------- Quản trị hệ thống ---------- */
+const A = auth(['admin']);
+
+app.get('/api/admin/overview', A, wrap(async (req, res) => {
+  const [users] = await Q(`SELECT
+    COUNT(*) total,
+    SUM(role='admin') admins,
+    SUM(role='teacher') teachers,
+    SUM(role='student') students
+    FROM users`);
+  const [content] = await Q(`SELECT
+    (SELECT COUNT(*) FROM classes) classes,
+    (SELECT COUNT(*) FROM exams) exams,
+    (SELECT COUNT(*) FROM attempts) attempts`);
+  res.json({
+    users: { total: +users.total || 0, admins: +users.admins || 0, teachers: +users.teachers || 0, students: +users.students || 0 },
+    content: { classes: +content.classes || 0, exams: +content.exams || 0, attempts: +content.attempts || 0 }
+  });
+}));
+
+app.get('/api/admin/users', A, wrap(async (req, res) => {
+  res.json(await Q('SELECT id,name,email,role FROM users ORDER BY role,id'));
+}));
+
+app.put('/api/admin/users/:id', A, wrap(async (req, res) => {
+  const role = req.body.role;
+  if (!['admin', 'teacher', 'student'].includes(role)) throw fail(400, 'Vai trò không hợp lệ');
+  const id = Number(req.params.id);
+  if (id === req.user.id && role !== 'admin') throw fail(400, 'Không thể tự hạ vai trò quản trị');
+  const r = await Q('UPDATE users SET role=? WHERE id=?', [role, id]);
+  if (!r.affectedRows) throw fail(404, 'Không tìm thấy tài khoản');
+  res.json({ ok: true });
+}));
+
+// Giao diện React: mọi đường dẫn không phải /api đều trả về index.html
+if (fs.existsSync(CLIENT_DIST)) app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(CLIENT_DIST, 'index.html')));
+
+// Netlify Functions handler; local development still supports: node server.js
+if (serverless) {
+  const serverlessHandler = serverless(app);
+  module.exports.handler = async (event, context) => {
+    context.callbackWaitsForEmptyEventLoop = false;
+    await initDb();
+    return serverlessHandler(event, context);
+  };
+}
 
 if (require.main === module) {
   initDb()

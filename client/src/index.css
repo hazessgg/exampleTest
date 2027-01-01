@@ -1,0 +1,7 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: light; }
+body { @apply font-sans antialiased text-slate-800; }
+.qtext { white-space: pre-wrap; }
