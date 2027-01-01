@@ -1,5 +1,5 @@
 status: completed
-scope: "AI topic tutoring, course management, lesson progress"
+scope: "MongoDB/Mongoose migration, AI tutoring, course management, lesson progress"
 tasks:
   LEARNING-AI: completed
   COURSE-PROGRESS: completed
@@ -10,10 +10,10 @@ tests:
     result: PASS
   - command: "node --check server.js"
     result: PASS
+  - command: "npm audit --omit=dev"
+    result: PASS
+  - command: "npm --prefix client audit"
+    result: PASS
 warnings:
   - severity: HIGH
-    message: "E2E blocked: TiDB public endpoint rejects this host by firewall."
-  - severity: MEDIUM
-    message: "Render deployment requires linking the repository and configuring secret environment variables in the Render Dashboard."
-  - severity: NONE
-    message: "Production and client dependency audits pass with zero vulnerabilities."
+    message: "MongoDB runtime E2E is blocked until MONGODB_URI is configured with a real database password and Atlas network access includes the Render host."

@@ -1,15 +1,15 @@
 # Phòng thi trực tuyến (auto-exam) – V1
 
 ## Chạy trên Windows
-1. Cài Node.js 18+ và tạo project tại Supabase.
-2. `copy .env.example .env` rồi cấu hình `SUPABASE_DATABASE_URL`, `JWT_SECRET`, `TEACHER_CODE` (và AI_KEY nếu có).
-3. Chạy migration trong `supabase/migrations` bằng Supabase CLI hoặc SQL Editor.
+1. Cài Node.js 18+ và tạo cluster MongoDB Atlas.
+2. `copy .env.example .env` rồi cấu hình `MONGODB_URI`, `JWT_SECRET`, `TEACHER_CODE` (và AI_KEY nếu có).
+3. Cho phép IP của Render hoặc cấu hình network access phù hợp trên MongoDB Atlas.
 4. `npm install` → `npm start` → mở http://localhost:3000.
 4. Trên Render, tạo Web Service từ repository, sử dụng `render.yaml` hoặc các thông số:
    - Build: `npm run build`
    - Start: `npm start`
    - Health check: `/api/health`
-   - Environment: `SUPABASE_DATABASE_URL`, `JWT_SECRET`, `TEACHER_CODE`, `ADMIN_CODE`, `AI_KEY`
+   - Environment: `MONGODB_URI`, `JWT_SECRET`, `TEACHER_CODE`, `ADMIN_CODE`, `AI_KEY`
 5. Đăng ký giáo viên bằng TEACHER_CODE → tạo lớp → tải đề → soát đề → tạo mã đề → chọn lớp → Công bố.
 6. Học sinh đăng ký, nhập mã lớp, làm bài.
 
