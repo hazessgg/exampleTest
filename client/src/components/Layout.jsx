@@ -39,7 +39,7 @@ export default function Layout({ user, onLogout, children }) {
     if (query.trim()) navTo('/search?q=' + encodeURIComponent(query.trim()));
   };
   return (
-    <div className="min-h-screen bg-[#f4f7fb]">
+    <div className={`min-h-screen bg-[#f4f7fb] ${dark ? 'dark-shell' : ''}`}>
       {open && <button aria-label="Đóng menu" className="fixed inset-0 z-40 bg-navy-950/55 md:hidden" onClick={() => setOpen(false)} />}
       <aside className={`fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col bg-navy-800 px-5 py-6 shadow-elevated transition-transform md:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="mb-8 flex items-center gap-3 px-1">
@@ -87,7 +87,15 @@ export default function Layout({ user, onLogout, children }) {
                 <kbd className="absolute right-3 top-1/2 -translate-y-1/2 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] text-slate-400">Ctrl K</kbd>
               </label>
             </form>
-            <button onClick={() => setDark(v => !v)} className="rounded-xl border border-slate-200 p-2.5 text-navy-800 hover:bg-slate-50" aria-label={dark ? 'Bật chế độ sáng' : 'Bật chế độ tối'}>{dark ? <Sun size={19} /> : <Moon size={19} />}</button>
+            <button
+              onClick={() => setDark(v => !v)}
+              className="rounded-xl border border-slate-200 p-2.5 text-navy-800 hover:bg-slate-50"
+              aria-label={dark ? 'Bật chế độ sáng' : 'Bật chế độ tối'}
+              aria-pressed={dark}
+              title={dark ? 'Chế độ sáng' : 'Chế độ tối'}
+            >
+              {dark ? <Sun size={19} /> : <Moon size={19} />}
+            </button>
             <div className="relative">
               <button onClick={() => setNotificationsOpen(v => !v)} className="relative rounded-xl border border-slate-200 p-2.5 text-navy-800 hover:bg-slate-50" aria-label="Thông báo"><Bell size={19} /><span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-gold-500" /></button>
               {notificationsOpen && (

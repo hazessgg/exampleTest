@@ -6,12 +6,34 @@
 :root { color-scheme: light; }
 body { @apply font-sans antialiased; color: #172b45; background: #f4f7fb; }
 .qtext { white-space: pre-wrap; }
-.dark body { background: #071a33; color: #e2e8f0; }
-.dark .bg-white { background: #102b50 !important; }
-.dark .text-navy-800, .dark .text-slate-900, .dark .text-slate-800 { color: #f8fafc !important; }
-.dark .text-slate-600, .dark .text-slate-500, .dark .text-slate-400 { color: #94a3b8 !important; }
-.dark .border-slate-200, .dark .border-slate-100 { border-color: #294b72 !important; }
-.dark .bg-slate-50, .dark .bg-slate-100 { background: #17365f !important; }
+
+html.dark { color-scheme: dark; }
+html.dark body { background: #071a33; color: #e2e8f0; }
+html.dark .bg-\[\#f4f7fb\] { background: #071a33 !important; }
+html.dark .bg-white,
+html.dark .bg-white\/95 { background: #102b50 !important; }
+html.dark .bg-slate-50,
+html.dark .bg-slate-100 { background: #17365f !important; }
+html.dark .text-navy-800,
+html.dark .text-slate-900,
+html.dark .text-slate-800 { color: #f8fafc !important; }
+html.dark .text-slate-700,
+html.dark .text-slate-600,
+html.dark .text-slate-500,
+html.dark .text-slate-400 { color: #94a3b8 !important; }
+html.dark .border-slate-200,
+html.dark .border-slate-100 { border-color: #294b72 !important; }
+html.dark input,
+html.dark textarea,
+html.dark select { color: #e2e8f0; background: #17365f; border-color: #294b72; }
+html.dark input::placeholder,
+html.dark textarea::placeholder { color: #64748b; }
+html.dark .school-hero-photo,
+html.dark .school-gate-photo { filter: saturate(.9) brightness(.88); }
+html.dark .nbk-card,
+html.dark .shadow-card,
+html.dark .shadow-elevated { border-color: #294b72; }
+html.dark .nbk-card { background: #102b50; }
 
 @keyframes nbk-enter {
   from { opacity: 0; transform: translateY(8px); }
