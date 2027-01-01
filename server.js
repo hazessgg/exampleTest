@@ -192,7 +192,9 @@ app.get('/api/classes', ANY, wrap(async (req, res) => {
     return res.json(rows.map(c => ({ id: c.id, name: c.name, code: c.code, system_class: true, members: 0 })));
   }
   if (req.user.role === 'teacher') {
-    const rows = await Class.find({ teacherId: req.user.id }).sort({ _id: -1 });
+    const rows = await Class.find({
+      $or: [{ teacherId: req.user.id }, { systemClass: true }]
+    }).sort({ systemClass: -1, name: 1 });
     const out = [];
     for (const c of rows) out.push({ id: c.id, name: c.name, code: c.code, system_class: !!c.systemClass, members: await ClassMember.countDocuments({ classId: c.id }) });
     return res.json(out);
@@ -241,14 +243,20 @@ app.post('/api/admin/classes/:id/recreate', A, wrap(async (req, res) => {
   res.json({ id: c.id, code: c.code });
 }));
 app.get('/api/classes/:id/members', T, wrap(async (req, res) => {
-  const c = await Class.findOne({ _id: id(req.params.id), teacherId: req.user.id });
+  const c = await Class.findOne({
+    _id: id(req.params.id),
+    $or: [{ teacherId: req.user.id }, { systemClass: true }]
+  });
   if (!c) throw fail(404, 'Không tìm thấy lớp');
   const members = await ClassMember.find({ classId: c.id });
   const users = await User.find({ _id: { $in: members.map(m => m.userId) } }).sort({ name: 1 });
   res.json(users.map(u => ({ id: u.id, name: u.name, email: u.email })));
 }));
 app.delete('/api/classes/:id/members/:uid', T, wrap(async (req, res) => {
-  const c = await Class.findOne({ _id: id(req.params.id), teacherId: req.user.id });
+  const c = await Class.findOne({
+    _id: id(req.params.id),
+    $or: [{ teacherId: req.user.id }, { systemClass: true }]
+  });
   if (!c) throw fail(404, 'Không tìm thấy lớp');
   await ClassMember.deleteOne({ classId: c.id, userId: id(req.params.uid) });
   res.json({ ok: true });

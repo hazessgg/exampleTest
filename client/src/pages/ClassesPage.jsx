@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api } from '../api';
+import { api, session } from '../api';
 import { Btn, Card, ErrorBox, Loading, PageHeader, action, field, toast, useAsync } from '../components/ui';
 
 export default function ClassesPage() {
@@ -77,7 +77,7 @@ export default function ClassesPage() {
               </div>
             </div>
             <Btn variant="ghost" onClick={() => toggle(c)}>{openId === c.id ? 'Ẩn danh sách' : 'Xem học sinh'}</Btn>
-            {c.system_class && <Btn variant="danger" onClick={() => deleteClass(c)}>Xoá lớp hệ thống</Btn>}
+            {c.system_class && session.user?.role === 'admin' && <Btn variant="danger" onClick={() => deleteClass(c)}>Xoá lớp hệ thống</Btn>}
           </div>
 
           {openId === c.id && (
